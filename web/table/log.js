@@ -1,7 +1,7 @@
 // The game log of the canvas table: what every move did, as short Polish words and pieces.
 // Pigments are only ever shown as pictures. No drawing and no DOM here, so that it can be
 // tested in Node. The events are already filtered for the seat.
-import { findCard, parseZone } from "./model.js";
+import { findCard, parseZone, pieces } from "./model.js";
 
 /**
  * The card of an event as the log shows it. A card drawn straight from a deck stays face
@@ -35,12 +35,14 @@ function partsOf(events, seat, tables) {
       continue;
     }
     const to = parseZone(event.to).base;
-    if (to.startsWith("patron")) {
-      card("patron", (c) => (c.title ? `przyjmuje mecenasa: ${c.title}` : "przyjmuje mecenasa"), event, event.patron ?? event.card);
-    } else if (to.startsWith("reserve")) {
-      card("reserve", (c) => (c.hidden ? "rezerwuje zakrytą kartę" : "rezerwuje kartę"), event, event.card);
-    } else if (to.startsWith("card")) card("buy", () => "kupuje kartę", event, event.card);
-    else card("move", () => "przekłada kartę", event, event.card);
+    for (const id of pieces(event)) {
+      if (to.startsWith("patron")) {
+        card("patron", (c) => (c.title ? `przyjmuje mecenasa: ${c.title}` : "przyjmuje mecenasa"), event, id);
+      } else if (to.startsWith("reserve")) {
+        card("reserve", (c) => (c.hidden ? "rezerwuje zakrytą kartę" : "rezerwuje kartę"), event, id);
+      } else if (to.startsWith("card")) card("buy", () => "kupuje kartę", event, id);
+      else card("move", () => "przekłada kartę", event, id);
+    }
   }
   const bought = cards.some((p) => p.kind === "buy");
   const tokens = [];

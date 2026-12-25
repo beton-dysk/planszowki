@@ -117,12 +117,11 @@ export async function createBoard(presentation) {
   return {
     node,
 
-    /** `play(index)` sends a move; `fresh` are the moves not shown yet. */
-    async draw(data, { fresh, play, name, status }) {
+    /** `play(index)` sends a move; `fresh` are the moves not shown yet, `history` all of them. */
+    async draw(data, { fresh, history, play, name, status }) {
       const table = buildTable(presentation, data.view, data);
-      // The first reply carries the whole game; later ones only what the log may not have yet.
       const added = entries(
-        data.events.filter((e) => e.version > logged),
+        history.filter((e) => e.version > logged),
         previous ? [table, previous] : [table],
       );
       logged = Math.max(logged, data.version);

@@ -110,6 +110,8 @@ async function presentationOf(id) {
 async function table(current, token) {
   let version;
   let presentation;
+  // Every move seen so far: the canvas table may be created only after the first reply.
+  const history = [];
   // The canvas table: undefined until it is first needed, null when it cannot be drawn.
   let board;
   // One log for the whole visit, so that screen readers only announce the new lines.
@@ -153,6 +155,7 @@ async function table(current, token) {
       }
       await board.draw(data, {
         fresh,
+        history,
         name: playerName(data),
         status: status(data),
         play: async (index) => {
@@ -182,6 +185,7 @@ async function table(current, token) {
     if (current !== page || (version !== undefined && data.version <= version)) return;
     const fresh = version === undefined ? [] : data.events.filter((e) => e.version > version);
     version = data.version;
+    for (const move of data.events) if (move.version > (history.at(-1)?.version ?? 0)) history.push(move);
     if (style && board !== null && (await drawBoard(style, data, fresh))) return;
     let busy = false;
     const play = async (index) => {
