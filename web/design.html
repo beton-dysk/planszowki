@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planszówki – projektowanie gry</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body { font: 1rem/1.4 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 0.75rem; overflow-wrap: anywhere; }
+    button, select, input, textarea { font: inherit; max-width: 100%; }
+    button, select, input { min-height: 2.75rem; padding: 0.4rem 0.75rem; }
+    input[type="password"], input[type="text"], textarea { display: block; width: 100%; }
+    input[type="radio"] { min-height: 0; margin: 0 0.5rem 0 0; }
+    button { margin: 0.2rem 0.4rem 0.2rem 0; }
+    section, fieldset { border: 1px solid; border-radius: 0.5rem; padding: 0 0.75rem 0.75rem; margin: 0.75rem 0; min-width: 0; }
+    section > h2, section > h3 { margin: 0.75rem 0 0.4rem; font-size: 1.1rem; }
+    fieldset { padding-top: 0.4rem; }
+    label { display: block; margin: 0.4rem 0; }
+    label.option { display: flex; align-items: center; min-height: 2.75rem; }
+    ul, ol { padding-left: 1.1rem; margin: 0.2rem 0; }
+    p { margin: 0.4rem 0; }
+    .source { font-size: 0.8rem; font-weight: normal; border: 1px solid; border-radius: 1rem; padding: 0 0.5rem; white-space: nowrap; }
+    #error { color: #c00; }
+  </style>
+</head>
+<body>
+  <h1><a href="/">Planszówki</a></h1>
+  <p id="error" role="alert"></p>
+  <main id="main">
+    <noscript>Do projektowania gry potrzebny jest JavaScript.</noscript>
+  </main>
+  <script type="module" src="/design.js"></script>
+</body>
+</html>
