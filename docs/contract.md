@@ -63,6 +63,15 @@ fx.emit({ type: "move", seat, from: "deck", to: `hand:${seat}` }, { seats: [seat
 
 A game record is `(players, seed, move indexes)`. If `apply` throws, the state may be half changed: discard it, or apply to a clone.
 
+## Generated games
+
+A generated game is one TypeScript source of the same shape, as text. It is untrusted: the host never imports or evaluates it. `runGates(source)` (`src/gates/run.ts`) transpiles it, runs the checks below inside the sandbox and returns either the script to play (`new Sandbox(script)`) or one failure: `gate`, `message`, `players`, `seed`, `moves` and `fn` (e.g. `view`, `apply:play`).
+
+- The only allowed import is `../../core/types.js`. `require` and `import()` with computed paths are rejected.
+- The built-in objects are frozen and no globals can be added, so do not assign properties like `toString` or `constructor` on plain objects.
+- `src/gates/bundle.ts` must transpile the source with `bundle: false`: a bundling build reads matching files from disk for `require("./" + x)`.
+- Trusted code in the sandbox only uses the globals listed in `CAPTURED`: QuickJS lets `Object.defineProperty` rewrite a frozen global object.
+
 ## Table API
 
 `GET /api/seat?since=<version>` and `POST /api/seat/move` answer with `events: [{ version, events }]`: what this seat may see of each move after `since` (for a move: after the version it was played at, bot replies included). Without `since` the list is empty. A table remembers the last 100 moves.
