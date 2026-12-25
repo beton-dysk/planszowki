@@ -2,6 +2,7 @@ name: validate
 
 on:
   pull_request:
+    branches: [main, "run/**"]  # task PRs of a run target its integration branch run/<id>
   push:
     branches: [main]
 

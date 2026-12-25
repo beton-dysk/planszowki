@@ -1,6 +1,6 @@
-# {{APP_NAME}}
+# planszowki
 
-{{DESCRIPTION}}
+Board and card games described in Polish, generated as verified code and played in the browser
 
 Created from **beton-dysk/nas-app-template**: a static Nginx site wired into the homelab conventions.
 - Traefik + TSDProxy labels, with names scoped by `${APP_NAME}`.
