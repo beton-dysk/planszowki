@@ -13,7 +13,7 @@ const WORDS = {
 };
 
 /** Fixed outlines in a 24×24 box, one per icon id of the schema. */
-const SHAPES = {
+export const SHAPES = {
   circle: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z",
   square: "M4 4h16v16H4z",
   diamond: "M12 2l9 10-9 10-9-10z",
