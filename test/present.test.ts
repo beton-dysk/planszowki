@@ -4,6 +4,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { presentGame } from "../src/generate/present.js";
+import { fakeProvider } from "../src/llm/provider.js";
 import { checkPresentation } from "../src/present/schema.js";
 import { createApp } from "../src/server.js";
 import { Tables } from "../src/tables.js";
@@ -56,6 +58,47 @@ test("the server serves a presentation only when it passes the schema", async (t
   assert.equal(await status("/present/bad.json"), 404);
   assert.equal(await status("/%70resent/bad.json"), 404);
   assert.equal(await status("/present/broken.json"), 404);
+});
+
+const example = readFileSync(new URL("../../src/games/example/rules.ts", import.meta.url), "utf8");
+const meta = { id: "example", title: "Najwyższa karta", description: "Lewy.", players: { min: 2, max: 4 } };
+const request = { gameId: "g-00000000-0000-0000-0000-000000000000", source: example, meta };
+const layout = {
+  symbols: {},
+  cards: { played: { id: "card" } },
+  zones: [
+    { type: "value", key: "hand", title: "Ręka" },
+    { type: "cards", key: "table", title: "Stół", card: "played" },
+  ],
+};
+
+test("a presentation that fits the view is taken, with its game id set", async () => {
+  const provider = fakeProvider([JSON.stringify({ ...layout, game: "other" })]);
+  const { presentation, usage } = await presentGame(provider, request);
+  assert.deepEqual(presentation, { ...layout, version: 1, game: request.gameId });
+  assert.ok(usage.outputTokens > 0);
+});
+
+test("a rejected presentation is asked for once more, then given up", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const zone = (z: object) => JSON.stringify({ ...layout, zones: [z] });
+  const bad = [
+    zone({ type: "value", key: "nothing", title: "Nic" }),
+    zone({ type: "tokens", key: "hand", title: "Ręka" }),
+    zone({ type: "cards", key: "hand", title: "Ręka", card: "played" }),
+    zone({ type: "value", key: "hand", title: "Ręka", html: "<b>x</b>" }),
+    JSON.stringify({ ...layout, symbols: { a: { name: "a", color: "red", icon: "<svg/>" } } }),
+  ];
+  for (const reply of bad) {
+    const inputs: string[] = [];
+    const provider = fakeProvider((_system, input) => (inputs.push(input), reply));
+    assert.equal((await presentGame(provider, request)).presentation, null, reply);
+    assert.equal(inputs.length, 2, reply);
+    assert.match(inputs[1]!, /previousReplyRejected/);
+  }
+  const second = fakeProvider([bad[0]!, JSON.stringify(layout)]);
+  assert.ok((await presentGame(second, request)).presentation);
+  assert.equal((await presentGame(fakeProvider([]), request)).presentation, null, "a failed call");
 });
 
 /** Just enough of the DOM for render.js; strings stay strings. */
