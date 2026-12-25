@@ -111,6 +111,20 @@ test("a gems view becomes cards and tokens whose clicks pick legal moves", async
   assert.doesNotMatch(node.text, /[{}]|cinnabar|deckSizes/);
 });
 
+test("the events of a bot move become a Polish sentence", async () => {
+  const tables = new Tables();
+  const [seat] = await tables.create("gems", [false, true]);
+  const first = (await tables.view(seat!.token))!;
+  const take = (first.options as { type: string }[]).findIndex((o) => o.type === "take");
+  const after = await tables.move(seat!.token, first.version, take);
+  const { describe } = await import(new URL("../../web/animate.js", import.meta.url).href);
+  const name = (s: number) => `gracz ${s + 1}${s === 1 ? " (bot)" : " (ty)"}`;
+  const lines: string[] = after.events.flatMap((move) => describe(move.events, { name, symbols: gems().symbols }));
+  assert.match(lines[0]!, /^Gracz 1 \(ty\) – bierze: 1× \p{L}+/u);
+  assert.ok(lines.some((line) => line.startsWith("Gracz 2 (bot) – ")));
+  assert.doesNotMatch(lines.join(" "), /cinnabar|lapis|malachite|ochre|soot|market|reserve|tokens/);
+});
+
 test("unexpected and hostile data stays readable text", () => {
   const hostile = "<img src=x onerror=alert(1)>";
   const view = { bank: 7, market: [[{ id: 1, name: hostile }]], patrons: [{ id: 2, name: hostile }], extra: { a: hostile }, players: [3] };
@@ -123,7 +137,7 @@ test("unexpected and hostile data stays readable text", () => {
 });
 
 test("the page scripts never insert HTML", () => {
-  for (const file of ["app.js", "render.js"]) {
+  for (const file of ["app.js", "render.js", "animate.js"]) {
     assert.doesNotMatch(web(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|cssText/, file);
   }
 });

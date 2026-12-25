@@ -76,7 +76,7 @@ export function matching(options, click, id) {
   );
 }
 
-function icon(symbol) {
+export function icon(symbol) {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", "icon");
@@ -88,6 +88,12 @@ function icon(symbol) {
   svg.append(path);
   return svg;
 }
+
+/** Marks a node for animate.js, which looks up zones, rows and pieces by these. */
+const tag = (node, name, value) => {
+  node.setAttribute(`data-${name}`, String(value));
+  return node;
+};
 
 /**
  * The table as `view` shows it. `pick(indexes)` is called when an item with legal moves is
@@ -154,7 +160,8 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
     );
     const color = own(symbols, accent)?.color;
     if (/^#[0-9a-fA-F]{6}$/.test(color)) node.style?.setProperty("--accent", color);
-    return node;
+    const id = own(data, style.id);
+    return id === undefined ? node : tag(node, "item", id);
   };
 
   /** Draws one zone from its data, or a list when the data does not have the expected shape. */
@@ -164,20 +171,24 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
     if (value === undefined) return null;
     let body;
     if (zone.type === "value") {
-      return el("p", { className: "value" }, `${zone.title}: `, el("strong", {}, tree(value, labels)));
+      return tag(el("p", { className: "value" }, `${zone.title}: `, el("strong", {}, tree(value, labels))), "zone", zone.key);
     } else if (zone.type === "tokens" && isObject(value)) {
       const shown = Object.entries(value).filter(([, n]) => !zone.hideZero || n);
       body = el(
         "div",
         { className: "tokens" },
         ...shown.map(([id, n]) =>
-          item(
-            n ? "token" : "token none",
-            `${nameOf(id)}: ${n}`,
-            matching(options, click, id),
-            icon(own(symbols, id)),
-            el("strong", {}, String(n)),
-            el("small", {}, nameOf(id)),
+          tag(
+            item(
+              n ? "token" : "token none",
+              `${nameOf(id)}: ${n}`,
+              matching(options, click, id),
+              icon(own(symbols, id)),
+              el("strong", {}, String(n)),
+              el("small", {}, nameOf(id)),
+            ),
+            "item",
+            id,
           ),
         ),
       );
@@ -200,19 +211,27 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
             left === undefined
               ? []
               : [
-                  item(
-                    "card back",
-                    `talia, ${name}: ${left}`,
-                    clickable ? matching(options, zone.deckClick, index) : [],
-                    el("strong", {}, String(left)),
-                    el("small", {}, "talia"),
+                  tag(
+                    item(
+                      "card back",
+                      `talia, ${name}: ${left}`,
+                      clickable ? matching(options, zone.deckClick, index) : [],
+                      el("strong", {}, String(left)),
+                      el("small", {}, "talia"),
+                    ),
+                    "deck",
+                    index,
                   ),
                 ];
-          return el(
-            "div",
-            {},
-            el("h4", {}, name),
-            el("div", { className: "cards" }, ...deck, ...row.map((c) => card(c, style, matching(options, click, own(c, style.id))))),
+          return tag(
+            el(
+              "div",
+              {},
+              el("h4", {}, name),
+              el("div", { className: "cards" }, ...deck, ...row.map((c) => card(c, style, matching(options, click, own(c, style.id))))),
+            ),
+            "row",
+            index,
           );
         }),
       );
@@ -223,13 +242,14 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
         ...Object.entries(value).map(([id, n]) => {
           // Array piles are numbered from 1; object piles are named by their symbol.
           const [key, name] = Array.isArray(value) ? [Number(id), String(Number(id) + 1)] : [id, nameOf(id)];
-          return item("card back", `${name}: ${n}`, matching(options, click, key), el("strong", {}, tree(n, labels)), el("small", {}, name));
+          const pile = item("card back", `${name}: ${n}`, matching(options, click, key), el("strong", {}, tree(n, labels)), el("small", {}, name));
+          return tag(pile, "item", key);
         }),
       );
     } else {
       body = el("div", {}, tree(value, labels));
     }
-    return el("section", { className: "zone" }, el("h3", {}, zone.title), body);
+    return tag(el("section", { className: "zone" }, el("h3", {}, zone.title), body), "zone", zone.key);
   };
 
   /** Everything no zone shows stays readable. */
@@ -246,7 +266,7 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
       el("h3", {}, zone.title),
       ...list.map((player, index) => {
         const who = index === seat ? " (ty)" : bots[index] ? " (bot)" : "";
-        return el(
+        const section = el(
           "section",
           { className: index === seat ? "player mine" : "player" },
           el("h3", {}, `Gracz ${index + 1}${who}`),
@@ -254,6 +274,7 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
           ...zone.parts.map((part) => draw(part, player, player, index === seat)).filter(Boolean),
           ...(isObject(player) ? rest(player, zone.parts, zone.hide) : [el("div", {}, tree(player, labels))]),
         );
+        return tag(section, "seat", index);
       }),
     );
 
