@@ -1,7 +1,7 @@
 // Cuts the piece of a generated rules source that a repair is about, and puts the
 // fixed piece back. The source is only parsed here, never executed.
 import { SyntaxKind, type Node, type SourceFile } from "typescript/ast";
-import { inspectSource } from "../gates/types.js";
+import { inspectSource, type TypesOptions } from "../gates/types.js";
 
 export interface Snippet {
   start: number;
@@ -91,8 +91,8 @@ function find(file: SourceFile, target: Target): Unit | null {
 }
 
 /** The snippet for the first target that exists in the source. */
-export function locate(source: string, targets: readonly Target[]): Promise<Located> {
-  return inspectSource(source, (file) => {
+export function locate(source: string, targets: readonly Target[], options: TypesOptions = {}): Promise<Located> {
+  const inspect = (file: SourceFile): Located => {
     const types = ([...file.statements] as Loose[])
       .filter((s) => s.kind === SyntaxKind.InterfaceDeclaration || s.kind === SyntaxKind.TypeAliasDeclaration)
       .map((s) => file.text.slice(s.getStart(file), s.end));
@@ -104,7 +104,8 @@ export function locate(source: string, targets: readonly Target[]): Promise<Loca
       return { snippet: { start, end, code: file.text.slice(start, end), member: unit.member }, types };
     }
     return { snippet: null, types };
-  });
+  };
+  return inspectSource(source, inspect, options);
 }
 
 /** The source with the snippet replaced and `helpers` added before `rules`. */

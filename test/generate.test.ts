@@ -94,6 +94,14 @@ test("gives up after the limit: repairs, one rewrite, a Polish reason", async ()
   assert.equal(model.calls[3]!.input.previousAttemptFailed.gate, "hidden-info");
 });
 
+test("a type check over the time limit ends with a readable reason", async () => {
+  const model = scripted(rules(example));
+  const result = await generateGame(model.provider, card, { ...options, types: { timeoutMs: 1 } });
+  assert.ok(!result.ok);
+  assert.match(result.reason, /sprawdzanie typów kodu nie skończyło się na czas/);
+  assert.equal(result.source, example);
+});
+
 test("a failed model call ends with a readable reason", async () => {
   const provider = fakeProvider([], () => {});
   const result = await generateGame(provider, card, options);
