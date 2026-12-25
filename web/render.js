@@ -190,11 +190,16 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
   };
 
   /** Draws one zone from its data, or a list when the data does not have the expected shape. */
-  const draw = (zone, data, holder, clickable) => {
+  const draw = (zone, data, holder, clickable, inPlayer = false) => {
     const click = clickable ? zone.click : undefined;
     const value = own(data, zone.key);
     if (value === undefined) return null;
     let body;
+    let bare = false;
+    const nothing = () => {
+      bare = true;
+      return empty();
+    };
     if (zone.type === "value") {
       return tag(el("p", { className: "value" }, `${zone.title}: `, el("strong", {}, tree(value, labels))), "zone", zone.key);
     } else if (zone.type === "tokens" && isObject(value)) {
@@ -217,12 +222,12 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
           ),
         ),
       );
-      if (!shown.length) body = empty();
+      if (!shown.length) body = nothing();
     } else if (zone.type === "cards" && Array.isArray(value)) {
       const style = styles[zone.card];
       body = value.length
         ? el("div", { className: "cards" }, ...value.map((c) => card(c, style, matching(options, click, own(c, style.id)))))
-        : empty();
+        : nothing();
     } else if (zone.type === "rows" && Array.isArray(value) && value.every(Array.isArray)) {
       const style = styles[zone.card];
       const counts = zone.counts && own(holder, zone.counts);
@@ -274,7 +279,13 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
     } else {
       body = el("div", {}, tree(value, labels));
     }
-    return tag(el("section", { className: "zone" }, el("h3", {}, zone.title), body), "zone", zone.key);
+    const section = tag(el("section", { className: "zone" }, el("h3", {}, zone.title), body), "zone", zone.key);
+    // A player's empty section takes no room, but keeps its place for the flights of animate.js.
+    if (bare && inPlayer) {
+      section.className += " vacant";
+      section.setAttribute("aria-hidden", "true");
+    }
+    return section;
   };
 
   /** Everything no zone shows stays readable. */
@@ -296,7 +307,7 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
           { className: index === seat ? "player mine" : "player" },
           el("h3", {}, `Gracz ${index + 1}${who}`),
           // Only the seat's own items are clickable.
-          ...zone.parts.map((part) => draw(part, player, player, index === seat)).filter(Boolean),
+          ...zone.parts.map((part) => draw(part, player, player, index === seat, true)).filter(Boolean),
           ...(isObject(player) ? rest(player, zone.parts, zone.hide) : [el("div", {}, tree(player, labels))]),
         );
         return tag(section, "seat", index);
