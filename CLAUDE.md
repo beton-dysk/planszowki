@@ -19,3 +19,9 @@ Part of the beton-dysk homelab. `main` deploys to `https://planszowki.${DOMAIN}`
 
 ## Development notes
 <!-- Stack, how to run it and its tests, important decisions. Keep it short. -->
+
+- Node + TypeScript (ES modules). The only dependencies are the dev ones, `typescript` and `@types/node`; ask before adding more. Tests use `node:test`.
+- `npm ci && npm test` compiles `src/` and `test/` to `dist/` and runs the tests. `npm run build && npm start` serves on `APP_PORT` (default 3000).
+- `src/server.ts`: `GET /health` and static files from `web/`. UI text is Polish; code, logs and docs are English.
+- Relative imports use the `.js` extension (`nodenext` resolution).
+- The `Dockerfile` copies named paths only: add new runtime directories there.
