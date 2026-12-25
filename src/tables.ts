@@ -4,8 +4,10 @@ import { readdir } from "node:fs/promises";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { eventsFor, type Pending } from "./core/core.js";
 import type { GameEvent, LoggedEvent, Meta, Seat, State } from "./core/types.js";
+import { bundleSource } from "./gates/bundle.js";
 import { bundleGame } from "./sandbox/bundle.js";
 import { Sandbox } from "./sandbox/sandbox.js";
+import type { GameStore } from "./store.js";
 
 /** Bot moves made for one request before giving up; far above the longest real game. */
 const MAX_BOT_MOVES = 10_000;
@@ -19,6 +21,11 @@ export interface TableLimits {
   now: () => number;
 }
 
+/** The published generated games. */
+export type Library = Pick<GameStore, "published" | "source">;
+
+const NO_LIBRARY: Library = { published: () => [], source: () => "" };
+
 const DEFAULT_LIMITS: TableLimits = { maxTables: 100, idleMs: 2 * 60 * 60 * 1000, now: Date.now };
 
 /** `message` is shown to players. */
@@ -30,6 +37,11 @@ export class TableError extends Error {
     super(message);
     this.name = "TableError";
   }
+}
+
+interface Game {
+  meta: Meta;
+  sandbox: Sandbox;
 }
 
 interface Table {
@@ -91,29 +103,50 @@ async function playBots(table: Table): Promise<void> {
 
 export class Tables {
   readonly #limits: TableLimits;
-  readonly #games = new Map<string, Promise<{ meta: Meta; sandbox: Sandbox }>>();
+  readonly #games = new Map<string, Promise<Game>>();
   readonly #tables = new Set<Table>();
   readonly #seats = new Map<string, { table: Table; seat: Seat }>();
   /** Tables being created, so that parallel requests cannot pass the cap. */
   #creating = 0;
 
-  constructor(limits: Partial<TableLimits> = {}) {
+  readonly #library: Library;
+
+  constructor(limits: Partial<TableLimits> = {}, library: Library = NO_LIBRARY) {
     this.#limits = { ...DEFAULT_LIMITS, ...limits };
+    this.#library = library;
   }
 
+  /** Built-in games first, then the published generated ones. */
   async games(): Promise<Meta[]> {
     const entries = await readdir(new URL("./games/", import.meta.url), { withFileTypes: true });
     const ids = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
-    return Promise.all(ids.map(async (id) => (await this.#game(id)).meta));
+    const builtIn = await Promise.all(ids.map(async (id) => (await this.#builtIn(id)).meta));
+    const generated = this.#library.published();
+    // A removed game frees its sandbox; tables that play it keep their own reference.
+    const listed = new Set([...ids, ...generated.map((m) => m.id)]);
+    for (const id of this.#games.keys()) if (!listed.has(id)) this.#games.delete(id);
+    return [...builtIn, ...generated];
   }
 
-  #game(id: string): Promise<{ meta: Meta; sandbox: Sandbox }> {
+  #builtIn(id: string): Promise<Game> {
+    return this.#load(id, async () => {
+      const sandbox = new Sandbox(await bundleGame(id));
+      return { meta: await sandbox.meta(), sandbox };
+    });
+  }
+
+  /** A generated game. Its meta was checked by the gates, so no untrusted code runs here. */
+  #generated(meta: Meta): Promise<Game> {
+    return this.#load(meta.id, async () => ({
+      meta,
+      sandbox: new Sandbox(await bundleSource(this.#library.source(meta.id))),
+    }));
+  }
+
+  #load(id: string, load: () => Promise<Game>): Promise<Game> {
     let game = this.#games.get(id);
     if (!game) {
-      game = bundleGame(id).then(async (script) => {
-        const sandbox = new Sandbox(script);
-        return { meta: await sandbox.meta(), sandbox };
-      });
+      game = load();
       this.#games.set(id, game);
       game.catch(() => this.#games.delete(id));
     }
@@ -137,21 +170,29 @@ export class Tables {
     }
     this.#creating++;
     try {
-      const { sandbox } = await this.#game(meta.id);
-      const state = await sandbox.create(bots.length, randomInt(2 ** 31));
-      const table: Table = {
-        meta,
-        sandbox,
-        state,
-        pending: await sandbox.pending(state),
-        bots: bots as boolean[],
-        version: 0,
-        log: [],
-        lastUsed: 0,
-        tokens: [],
-        queue: Promise.resolve(),
-      };
-      await playBots(table);
+      const generated = this.#library.published().find((m) => m.id === meta.id);
+      let table: Table;
+      try {
+        const { sandbox } = await (generated ? this.#generated(generated) : this.#builtIn(meta.id));
+        const state = await sandbox.create(bots.length, randomInt(2 ** 31));
+        table = {
+          meta,
+          sandbox,
+          state,
+          pending: await sandbox.pending(state),
+          bots: bots as boolean[],
+          version: 0,
+          log: [],
+          lastUsed: 0,
+          tokens: [],
+          queue: Promise.resolve(),
+        };
+        await playBots(table);
+      } catch (error) {
+        if (!generated) throw error;
+        console.error(error);
+        throw new TableError(500, "Ta gra jest uszkodzona i nie da się w nią zagrać.");
+      }
       table.lastUsed = this.#limits.now();
       this.#tables.add(table);
       return table.bots.flatMap((bot, seat) => {

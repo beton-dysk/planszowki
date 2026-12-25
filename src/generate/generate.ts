@@ -32,7 +32,16 @@ export interface Progress {
   message?: string;
 }
 
+/** The gates that run a game. They can block their thread for seconds at a time. */
+export interface GateRunners {
+  runGates: typeof runGates;
+  runScenarios: typeof runScenarios;
+  runBot: typeof runBot;
+}
+
 export interface GenerateOptions {
+  /** Where the gates run; by default on the calling thread. */
+  runners?: GateRunners;
   /** Repair calls before the full rewrite. */
   maxRepairs?: number;
   onProgress?: (progress: Progress) => void;
@@ -151,7 +160,14 @@ function targets(failure: Failure): Target[] {
 export async function generateGame(
   provider: Provider,
   card: GameCard,
-  { maxRepairs = MAX_REPAIRS, onProgress, gates, scenarios: scenarioOptions, bot }: GenerateOptions = {},
+  {
+    maxRepairs = MAX_REPAIRS,
+    onProgress,
+    gates,
+    scenarios: scenarioOptions,
+    bot,
+    runners = { runGates, runScenarios, runBot },
+  }: GenerateOptions = {},
 ): Promise<GenerateResult> {
   const totals: Totals = { attempts: 0, repairs: 0, rewrites: 0, calls: 0, usage: { ...NO_USAGE } };
   const report = (stage: Stage, status: Progress["status"], detail: Pick<Progress, "gate" | "message"> = {}) =>
@@ -225,7 +241,7 @@ export async function generateGame(
     report("types", "ok");
 
     report("games", "start");
-    const played = await runGates(code, gates);
+    const played = await runners.runGates(code, gates);
     if (!played.ok) return failed(fromGate("games", played.failure));
     report("games", "ok");
 
@@ -237,7 +253,7 @@ export async function generateGame(
     }
 
     report("scenarios", "start");
-    const tested = await runScenarios(code, tests, scenarioOptions);
+    const tested = await runners.runScenarios(code, tests, scenarioOptions);
     if (!tested.ok) {
       const id = tests.find((t) => tested.failure.message.startsWith(`scenario ${t.id}: `))?.id ?? null;
       return failed(fromGate("scenarios", tested.failure, id));
@@ -245,7 +261,7 @@ export async function generateGame(
     report("scenarios", "ok");
 
     report("bot", "start");
-    const matches = await runBot(code, bot);
+    const matches = await runners.runBot(code, bot);
     if (!matches.ok) return failed(fromGate("bot", matches.failure));
     report("bot", "ok");
     return { ok: true as const, source: code, tests, script: played.script, meta: played.meta, bot: matches.report };
