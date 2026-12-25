@@ -101,6 +101,18 @@ test("a rejected presentation is asked for once more, then given up", async (t) 
   assert.equal((await presentGame(fakeProvider([]), request)).presentation, null, "a failed call");
 });
 
+test("the hand-made gems presentation fits its views, but not with other deck counts", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const source = readFileSync(new URL("../../src/games/gems/rules.ts", import.meta.url), "utf8");
+  const ask = (p: object) => presentGame(fakeProvider(() => JSON.stringify(p)), { ...request, source });
+  assert.ok((await ask(gems())).presentation);
+  for (const counts of ["nothing", "patrons"]) {
+    const p = gems();
+    p.zones[1].counts = counts;
+    assert.equal((await ask(p)).presentation, null, counts);
+  }
+});
+
 /** Just enough of the DOM for render.js; strings stay strings. */
 class Node {
   children: (Node | string)[] = [];

@@ -67,10 +67,22 @@ function misfit(part: Part, value: unknown, style: CardStyle | undefined): strin
 function checkAgainst(presentation: Presentation, views: unknown[]): string[] {
   const errors = new Set<string>();
 
+  /** `counts` hides its key from the rest of the view, so it has to be the deck sizes. */
+  const checkCounts = (zone: Part, holder: Record<string, unknown>, where: string): void => {
+    if (zone.type !== "rows" || !zone.counts) return;
+    const counts = holder[zone.counts];
+    const rows = holder[zone.key];
+    const fits = Array.isArray(counts) && counts.every((n) => typeof n === "number") && Array.isArray(rows) && counts.length === rows.length;
+    if (!fits) errors.add(`zone "${where}" (rows): "${zone.counts}" is not a list with one deck size per row`);
+  };
+
   const check = (zone: Zone, holders: unknown[], path: string): void => {
     const where = `${path}${zone.key}`;
     const values = holders.flatMap((h) => (isObject(h) && Object.hasOwn(h, zone.key) ? [h[zone.key]] : []));
     if (!values.length) return void errors.add(`zone "${where}": the view has no such key`);
+    if (zone.type !== "players") {
+      for (const h of holders) if (isObject(h) && Array.isArray(h[zone.key])) checkCounts(zone, h, where);
+    }
     // A key may be null in some states; it only has to fit where it holds something.
     for (const value of values.filter((v) => v !== null)) {
       if (zone.type !== "players") {

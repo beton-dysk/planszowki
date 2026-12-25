@@ -33,6 +33,8 @@ export class GenerateApi {
   readonly #settings: Settings;
   /** The game the model is working on; one at a time. In memory: a restart ends it. */
   #running: string | null = null;
+  /** The running game has passed, but its first presentation is still on the way. */
+  #finishing = false;
 
   constructor(designs: DesignApi, settings: Settings = {}) {
     this.#designs = designs;
@@ -46,8 +48,12 @@ export class GenerateApi {
     return this.#current(game);
   }
 
-  /** A generation cut off by a restart is a failed one. */
+  /**
+   * A generation cut off by a restart is a failed one. A passed game is shown as
+   * generating until its first presentation is there, so it cannot be published yet.
+   */
   #current(game: GeneratedGame): GeneratedGame {
+    if (this.#finishing && game.id === this.#running) return { ...game, status: "generating" };
     if (game.status !== "generating" || game.id === this.#running) return game;
     return { ...game, status: "failed", reason: "Generowanie przerwał restart serwera." };
   }
@@ -124,10 +130,12 @@ export class GenerateApi {
         game.tests = result.tests;
         game.meta = result.meta;
         game.title = result.meta.title;
-        // The status stays "generating" until the presentation is there, or given up on.
+        game.status = "passed";
+        // Saved first: a restart during the presentation must not lose a tested game.
+        this.#finishing = true;
+        this.#save(game);
         await this.#present(game, provider, card);
         game.tokens.calls = calls();
-        game.status = "passed";
       } else {
         game.status = "failed";
         game.reason = result.reason;
@@ -143,6 +151,7 @@ export class GenerateApi {
       console.error(error);
     } finally {
       this.#running = null;
+      this.#finishing = false;
     }
   }
 
