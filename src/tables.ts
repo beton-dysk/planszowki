@@ -12,7 +12,7 @@ import type { GameStore } from "./store.js";
 /** Bot moves made for one request before giving up; far above the longest real game. */
 const MAX_BOT_MOVES = 10_000;
 /** Moves whose events a table remembers. */
-const MAX_LOGGED_MOVES = 100;
+const MAX_LOGGED_MOVES = 1000;
 
 export interface TableLimits {
   maxTables: number;

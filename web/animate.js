@@ -63,14 +63,16 @@ export function mark(root, events) {
 
 /**
  * One Polish sentence per actor of a move. `name(seat)` names a player, `symbols` come from
- * the presentation file and `roots` are the tables before and after the move.
+ * the presentation file and `roots` are the tables before and after the move. A table that
+ * is not in the page (the canvas) gives `card(event, id)` and `zoneTitle(zone)` instead.
  */
-export function describe(events, { name, symbols, roots = [] }) {
+export function describe(events, { name, symbols, roots = [], card, zoneTitle }) {
   const symbol = (id) => own(symbols, id)?.name ?? String(id);
 
   /** The title of a zone as the table shows it; its English name is never shown. */
   const title = (zone) => {
     if (parse(zone).base === "deck") return "talia";
+    if (zoneTitle) return zoneTitle(zone);
     for (const root of roots) {
       const heading = locate(root, zone)?.closest("[data-zone]")?.querySelector("h3");
       if (heading) return heading.textContent;
@@ -81,6 +83,8 @@ export function describe(events, { name, symbols, roots = [] }) {
   /** A card or another piece, in the words its own box on the table uses. */
   const thing = (event, id) => {
     if (id === null) return "zakryta karta";
+    const words = card?.(event, id);
+    if (words) return `karta (${words.split(", koszt:")[0]})`;
     for (const root of roots) {
       for (const zone of [event.to, event.from]) {
         const label = itemIn(locate(root, zone), id)?.getAttribute("aria-label");
