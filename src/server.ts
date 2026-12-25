@@ -1,10 +1,14 @@
 import { readFile, realpath } from "node:fs/promises";
-import { createServer, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TableError, Tables } from "./tables.js";
 
 // Resolved from the compiled file (dist/src/server.js).
 const DEFAULT_WEB_DIR = fileURLToPath(new URL("../../web", import.meta.url));
+
+/** Request bodies are a game id and a few seats, or one move. */
+const MAX_BODY_BYTES = 1024;
 
 const CONTENT_TYPES: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
@@ -30,6 +34,56 @@ function sendText(res: ServerResponse, status: number, text: string): void {
   send(res, status, "text/plain; charset=utf-8", text);
 }
 
+function sendJson(res: ServerResponse, status: number, value: unknown): void {
+  res.setHeader("cache-control", "no-store");
+  send(res, status, "application/json; charset=utf-8", JSON.stringify(value));
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!req.headers["content-type"]?.startsWith("application/json")) throw new TableError(415, "Oczekiwano JSON.");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    // The rest is read and thrown away, so that the client gets the reply.
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+  }
+  if (size > MAX_BODY_BYTES) throw new TableError(413, "Za duże żądanie.");
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (typeof value === "object" && value !== null) return value as Record<string, unknown>;
+  } catch {
+    // reported below
+  }
+  throw new TableError(400, "Błędne żądanie.");
+}
+
+/**
+ * The seat secret travels in the Authorization header, so it stays out of access logs.
+ * Returns false when there is no such route.
+ */
+async function api(tables: Tables, path: string, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  const route = `${req.method} ${path}`;
+  const token = req.headers.authorization?.replace(/^Bearer /, "") ?? "";
+  if (route === "GET /api/games") {
+    sendJson(res, 200, await tables.games());
+  } else if (route === "POST /api/tables") {
+    const body = await readJson(req);
+    sendJson(res, 201, { seats: await tables.create(body.game, body.bots) });
+  } else if (route === "GET /api/seat") {
+    const since = new URL(req.url!, "http://localhost").searchParams.get("since");
+    const view = await tables.view(token, since === null ? undefined : Number(since));
+    if (view) sendJson(res, 200, view);
+    else res.writeHead(204).end();
+  } else if (route === "POST /api/seat/move") {
+    const body = await readJson(req);
+    sendJson(res, 200, await tables.move(token, body.version, body.index));
+  } else {
+    return false;
+  }
+  return true;
+}
+
 /** Maps a request path to a file inside `root`, or null when it must not be served. */
 async function readStatic(root: string, path: string): Promise<{ file: string; body: Buffer } | null> {
   try {
@@ -47,13 +101,24 @@ async function readStatic(root: string, path: string): Promise<{ file: string; b
   }
 }
 
-export function createApp(webDir: string = DEFAULT_WEB_DIR): Server {
+export function createApp(webDir: string = DEFAULT_WEB_DIR, tables = new Tables()): Server {
   return createServer(async (req, res) => {
+    const path = (req.url ?? "/").split("?", 1)[0] ?? "/";
+    if (path.startsWith("/api/")) {
+      try {
+        if (!(await api(tables, path, req, res))) sendJson(res, 404, { error: "Nie znaleziono" });
+      } catch (error) {
+        if (error instanceof TableError) return sendJson(res, error.status, { error: error.message });
+        // Details of a broken game could reveal hidden data: log them, do not send them.
+        console.error(error);
+        if (!res.headersSent) sendJson(res, 500, { error: "Błąd serwera." });
+      }
+      return;
+    }
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.setHeader("allow", "GET, HEAD");
       return sendText(res, 405, "Method Not Allowed");
     }
-    const path = (req.url ?? "/").split("?", 1)[0] ?? "/";
     if (path === "/health") {
       return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ status: "ok" }));
     }
