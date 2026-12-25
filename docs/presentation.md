@@ -30,6 +30,7 @@ The file and the view may be written by a model, so:
 - icons are ids of the built-in SVG shapes: `circle`, `square`, `diamond`, `triangle`,
   `hexagon`, `star`, `drop`, `flame`, `leaf`, `crown`, `coin`;
 - keys are identifiers (letters, digits, `_`, `-`; not `__proto__` and the like);
+- art names are keys too: they only select an SVG file in `web/assets/<game id>/`;
 - there is no way to give HTML, CSS, SVG paths or URLs.
 
 ## Top level
@@ -38,7 +39,7 @@ The file and the view may be written by a model, so:
 |---|---|
 | `version` | `1` |
 | `game` | game id |
-| `symbols` | id → `{ name, color, icon }`; names resources in tokens, costs and card accents |
+| `symbols` | id → `{ name, color, icon, art? }`; names resources in tokens, costs and card accents. `art` is a token picture, used in `tokens` zones instead of the icon |
 | `cards` | card style name → which keys of a card object show what |
 | `labels` | optional, view key → Polish name, for the list of uncovered parts |
 | `hide` | optional, view keys that are not shown |
@@ -49,7 +50,35 @@ The file and the view may be written by a model, so:
 `id` (required) is the key holding the card's id. A card whose id is `null` is face down.
 Optional keys: `title` (text), `accent` (a symbol id: icon and border colour), `points`
 (number), `cost` (object: symbol id → amount), `level` (`{ key, name, base? }`, shown as
-"name value+base").
+"name value+base"), `art` (picture name, below).
+
+## Art
+
+Pictures are static files in `web/assets/<game id>/`. They are optional: without `art` the
+page draws plain boxes and icons. Numbers and names are never part of a picture, they are
+HTML text over it.
+
+| File | Used for |
+|---|---|
+| `<symbol art>.svg` | a token of that symbol |
+| `<card art>[-<accent>][-<level>].svg` | a card face; `accent` and `level` only when the card style has them |
+| `<card art>-back-<level>.svg` | a face-down card or deck of that level |
+
+A card whose accent or level is unknown gets no picture. Generated games have no picture
+files, so `art` is removed from generated presentations.
+
+## Penpot source
+
+The gems art (Cech Witrażystów) is designed in Penpot, team `Claude`, project `planszowki`:
+[Cech Witrażystów](https://penpot.osabosa.pl/?screen=workspace&team-id=0c43d87a-722c-8144-8009-2626a8278054&file-id=0c43d87a-722c-8144-8009-269e3526eca4&page-id=0c43d87a-722c-8144-8009-269e3527254f).
+
+- Components: `Window card` (variants `Colour` × `Tier`), `Card back` (`Tier`), `Pigment token`
+  (`Pigment`), `Patron card`, `Cost chip`. The `art` layer of each card and token is what
+  is exported; the text and chips above it show how the page overlays its own.
+- Library colours `Pigment/*` and `Surface/*`, typographies `Punkty`, `Tytuł`, `Koszt`, and
+  token sets `pigment`, `surface`, `core` under the theme `Cech Witrażystów / Witraż`.
+- Export: the `art` layer as SVG, reduced to one background `rect` and `path` elements (no
+  scripts, styles, fonts or references); `test/present.test.ts` checks this and the size.
 
 ## Zones
 

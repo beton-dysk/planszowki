@@ -95,12 +95,19 @@ const tag = (node, name, value) => {
   return node;
 };
 
+/** A picture behind or instead of a drawn shape; `name` is built from checked ids only. */
+function picture(game, name, className) {
+  const img = el("img", { className, src: `/assets/${game}/${name}.svg`, alt: "" });
+  img.setAttribute("aria-hidden", "true");
+  return img;
+}
+
 /**
  * The table as `view` shows it. `pick(indexes)` is called when an item with legal moves is
  * clicked. Returns the node and the set of move indexes that some item offers.
  */
 export function renderTable(presentation, view, { seat, bots = [], options = [], pick }) {
-  const { symbols, cards: styles, labels } = presentation;
+  const { game, symbols, cards: styles, labels } = presentation;
   const reached = new Set();
   const nameOf = (id) => own(symbols, id)?.name ?? String(id);
 
@@ -117,6 +124,20 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
 
   const empty = () => el("span", { className: "muted" }, "—");
 
+  /** The level number that the style shows, or undefined. */
+  const levelOf = (value, style) => (style.level && Number.isInteger(value) ? value + (style.level.base ?? 0) : undefined);
+
+  /** Puts the card picture of `parts` (an id or a number each) behind the content of `node`. */
+  const illustrate = (node, style, ...parts) => {
+    if (!style.art) return node;
+    node.className += " art-card";
+    node.append(picture(game, [style.art, ...parts.filter((p) => p !== undefined)].join("-"), "art"));
+    return node;
+  };
+
+  /** The picture of a token, or its drawn shape. */
+  const tokenFace = (symbol) => (symbol?.art ? picture(game, symbol.art, "token-art") : icon(symbol));
+
   const amounts = (cost) =>
     el(
       "span",
@@ -128,10 +149,11 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
 
   const card = (data, style, moves) => {
     if (!isObject(data)) return el("div", { className: "card" }, tree(data, labels));
-    const level = style.level && own(data, style.level.key);
-    const levelText = typeof level === "number" ? `${style.level.name} ${level + (style.level.base ?? 0)}` : "";
+    const level = levelOf(style.level && own(data, style.level.key), style);
+    const levelText = level === undefined ? "" : `${style.level.name} ${level}`;
     if (own(data, style.id) === null) {
-      return item("card back", `zakryta karta ${levelText}`, [], el("span", {}, "?"), el("small", {}, levelText));
+      const back = item("card back", `zakryta karta ${levelText}`, [], el("span", {}, "?"), el("small", {}, levelText));
+      return level === undefined ? back : illustrate(back, style, "back", level);
     }
     const title = style.title && own(data, style.title);
     const accent = style.accent && own(data, style.accent);
@@ -161,7 +183,10 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
     const color = own(symbols, accent)?.color;
     if (/^#[0-9a-fA-F]{6}$/.test(color)) node.style?.setProperty("--accent", color);
     const id = own(data, style.id);
-    return id === undefined ? node : tag(node, "item", id);
+    if (id !== undefined) tag(node, "item", id);
+    // A card whose colour or level is unknown has no picture to match.
+    if ((style.accent && !own(symbols, accent)) || (style.level && level === undefined)) return node;
+    return illustrate(node, style, style.accent ? accent : undefined, level);
   };
 
   /** Draws one zone from its data, or a list when the data does not have the expected shape. */
@@ -183,7 +208,7 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
               n ? "token" : "token none",
               `${nameOf(id)}: ${n}`,
               matching(options, click, id),
-              icon(own(symbols, id)),
+              tokenFace(own(symbols, id)),
               el("strong", {}, String(n)),
               el("small", {}, nameOf(id)),
             ),
@@ -207,22 +232,22 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
         ...value.map((row, index) => {
           const name = `${zone.rowTitle} ${index + 1}`;
           const left = Array.isArray(counts) ? counts[index] : undefined;
-          const deck =
-            left === undefined
-              ? []
-              : [
-                  tag(
-                    item(
-                      "card back",
-                      `talia, ${name}: ${left}`,
-                      clickable ? matching(options, zone.deckClick, index) : [],
-                      el("strong", {}, String(left)),
-                      el("small", {}, "talia"),
-                    ),
-                    "deck",
-                    index,
-                  ),
-                ];
+          const deck = [];
+          if (left !== undefined) {
+            const back = tag(
+              item(
+                "card back",
+                `talia, ${name}: ${left}`,
+                clickable ? matching(options, zone.deckClick, index) : [],
+                el("strong", {}, String(left)),
+                el("small", {}, "talia"),
+              ),
+              "deck",
+              index,
+            );
+            const level = levelOf(index, style);
+            deck.push(level === undefined ? back : illustrate(back, style, "back", level));
+          }
           return tag(
             el(
               "div",
