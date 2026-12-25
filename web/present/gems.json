@@ -29,7 +29,7 @@
       "title": "Witraże",
       "card": "window",
       "rowTitle": "Poziom",
-      "click": { "fields": ["card"] },
+      "click": { "fields": ["card"], "glow": ["buy"] },
       "counts": "deckSizes",
       "deckClick": { "fields": ["tier"] }
     },
@@ -41,7 +41,7 @@
       "parts": [
         { "type": "value", "key": "score", "title": "Punkty" },
         { "type": "tokens", "key": "tokens", "title": "Pigmenty", "hideZero": true, "click": { "fields": ["token"] } },
-        { "type": "cards", "key": "reserved", "title": "Rezerwa", "card": "window", "click": { "fields": ["card"] } },
+        { "type": "cards", "key": "reserved", "title": "Rezerwa", "card": "window", "click": { "fields": ["card"], "glow": ["buy"] } },
         { "type": "cards", "key": "cards", "title": "Kupione witraże", "card": "window" },
         { "type": "cards", "key": "patrons", "title": "Mecenasi", "card": "patron" }
       ]

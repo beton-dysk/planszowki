@@ -1,0 +1,729 @@
+// The canvas table: lays the pieces out for the window, handles clicks and flies the pieces of
+// the last moves. What is shown comes from model.js, the pieces from components.js and seats.js.
+import { Application, Container, Graphics, Rectangle } from "../vendor/pixi.js";
+import { createPictures } from "./assets.js";
+import { THEME, button, cardFace, clickable, deck, stack, text, token } from "./components.js";
+import { exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
+import { OPPONENT, opponent, ownArea, playerCard, written } from "./seats.js";
+
+const FLIGHT_MS = 550;
+const PAUSE_MS = 450;
+const LATEST_MS = 1800;
+/** Older moves of a long backlog are not animated. */
+const ANIMATED_MOVES = 8;
+const MAX_GHOSTS = 6;
+/** Extra moves shown as buttons on the table; more are left to the list. */
+const MAX_EXTRA = 4;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const clamp = (value, from, to) => Math.min(to, Math.max(from, value));
+const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+const countOf = (list, id) => list.filter((x) => x === id).length;
+
+export async function createScene(host, { game, openList }) {
+  const app = new Application();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  await app.init({ backgroundAlpha: 0, antialias: true, autoDensity: true, resolution: dpr, preference: "webgl" });
+  // A narrow table is taller than the screen: touches must still scroll it.
+  app.renderer.events.autoPreventDefault = false;
+  app.canvas.style.touchAction = "manipulation";
+  app.canvas.setAttribute("role", "img");
+  app.canvas.setAttribute("aria-label", "Stół gry. Wszystkie ruchy są też w menu „Ruchy”.");
+  host.append(app.canvas);
+
+  const pictures = createPictures(game);
+  const state = {
+    table: null,
+    info: null,
+    selection: { zone: null, ids: [] },
+    popover: null,
+    note: null,
+    latest: [],
+    busy: false,
+  };
+  let shown = null;
+  let latestTimer;
+  let gone = false;
+
+  /** The window as the layout sees it. */
+  function frame() {
+    const width = host.clientWidth || window.innerWidth;
+    const height = host.clientHeight || window.innerHeight;
+    const narrow = width < 900 || width / height < 1.15;
+    if (narrow) return { narrow, width, height, W: 720, scale: width / 720 };
+    const W = clamp((width / height) * 900, 1320, 1900);
+    return { narrow, width, height, W, H: 900, scale: Math.min(width / W, height / 900) };
+  }
+
+  /** Builds the display tree of `table`; `items` records the box of every piece. */
+  function compose(table, live) {
+    const view = frame();
+    const root = new Container();
+    const items = [];
+    const toRoot = (node, x, y, w, h) => {
+      for (let n = node; n && n !== root; n = n.parent) {
+        x = n.position.x + (x - n.pivot.x) * n.scale.x;
+        y = n.position.y + (y - n.pivot.y) * n.scale.y;
+        w *= n.scale.x;
+        h *= n.scale.y;
+      }
+      return { x, y, width: w, height: h };
+    };
+    const registered = [];
+    const { info } = state;
+    const selection = live ? state.selection : { zone: null, ids: [] };
+    const ui = {
+      symbols: table.symbols,
+      pictures,
+      resolution: dpr * Math.max(1, view.scale),
+      model: table,
+      toMove: info.toMove,
+      winners: info.result?.winners ?? [],
+      register: (node, meta) => registered.push({ node, meta }),
+      lifted: (zoneName, id) => (selection.zone === zoneName ? countOf(selection.ids, id) : 0),
+      onToken,
+      onCard,
+    };
+    const add = (node, x, y, meta, parent = root) => {
+      node.position.set(x, y);
+      parent.addChild(node);
+      if (meta) ui.register(node, meta);
+      return node;
+    };
+    const press = (label, x, y, onTap, options = {}) => {
+      const node = button(ui, label, onTap, options);
+      const { boxWidth: w, boxHeight: h } = node;
+      const playable = options.enabled !== false;
+      return add(node, x, y, { kind: "button", zone: "buttons", id: label, label, playable, ox: -w / 2, oy: -h / 2, w, h });
+    };
+    const zoneBox = (name, x, y, w, h) => add(new Container(), x, y, { kind: "zone", zone: name, w, h });
+
+    const { W } = view;
+    const me = table.players.find((p) => p.me);
+    const count = table.players.length;
+    const others = me
+      ? Array.from({ length: count - 1 }, (_, i) => table.players[(me.seat + 1 + i) % count])
+      : table.players;
+    const shared = table.banks.flatMap((bank) => bank.tokens.map((t) => ({ ...t, bank })));
+    // Without a market the other shared cards take the middle.
+    const rows = table.rows.length ? table.rows : table.sides.map((s) => ({ name: s.name, deck: null, cards: s.cards }));
+    const sides = table.rows.length ? table.sides : [];
+    const sideCards = sides.flatMap((s) => s.cards);
+    const columns = Math.max(1, ...rows.map((r) => r.cards.length + (r.deck ? 1 : 0)));
+    const extra = table.options
+      .map((option, index) => ({ option, index }))
+      .filter(({ index }) => !table.reached.has(index));
+
+    const marketCard = (card, x, y, w, h) => playerCard(ui, root, card, x, y, w, h);
+    const rowsAt = (x0, top, w, h, gapX, gapY) =>
+      rows.forEach((row, r) => {
+        const y = top + r * (h + gapY);
+        let x = x0;
+        zoneBox(row.name, x0, y, columns * (w + gapX) - gapX, h);
+        if (row.deck) {
+          const pile = deck(ui, row.deck, w, h);
+          if (row.deck.moves.length) clickable(pile, () => onDeck(row.deck));
+          add(pile, x, y, {
+            kind: "deck",
+            zone: row.deck.zone,
+            id: row.deck.id,
+            count: row.deck.n,
+            label: row.deck.label,
+            playable: row.deck.moves.length > 0,
+            w,
+            h,
+          });
+          x += w + gapX;
+        }
+        for (const card of row.cards) {
+          marketCard(card, x, y, w, h);
+          x += w + gapX;
+        }
+      });
+
+    /** One shared stack with its count underneath; 0,0 of the stack is the bottom disc. */
+    const bankStack = (entry, x, y, d) => {
+      const { id, n, moves, bank } = entry;
+      const lifted = ui.lifted(bank.name, id);
+      const node = stack(ui, id, { count: n, size: d, lifted });
+      if (moves.length) clickable(node, () => onToken(bank, id));
+      add(node, x, y, {
+        kind: "stack",
+        zone: bank.name,
+        id,
+        count: n,
+        playable: moves.length > 0,
+        lifted,
+        ox: -d / 2,
+        oy: -d / 2,
+        w: d,
+        h: d,
+      });
+      add(text(ui, n, { size: 21, anchor: [0.5, 0], stroke: true }), x, y + d / 2 + 3);
+    };
+
+    /** The confirm button of the lifted tokens, or the moves no piece stands for. */
+    const actions = (x, y) => {
+      const chosen = selection.zone && [...table.banks, ...(me?.banks ?? [])].find((b) => b.name === selection.zone);
+      if (chosen && selection.ids.length) {
+        const matches = exact(selection.ids, chosen.moves);
+        const labels = matches.map((m) => `${verb(table.options[m.index])} ${selection.ids.length}`);
+        const distinct = new Set(labels).size === labels.length;
+        const list = matches.length
+          ? matches.map((m, i) => ({
+              label: distinct ? labels[i] : String(table.options[m.index].label ?? labels[i]),
+              index: m.index,
+            }))
+          : [{ label: missing(selection.ids, chosen.moves) ? `Jeszcze ${missing(selection.ids, chosen.moves)}` : "…" }];
+        list.forEach((b, i) =>
+          press(b.label, x - 24, y - i * 48, () => play(b.index), { enabled: b.index !== undefined }),
+        );
+        press("✕", x + 76, y, clear, { primary: false, minWidth: 40 });
+        return;
+      }
+      if (extra.length > MAX_EXTRA) return void press(`Więcej ruchów (${extra.length})`, x, y, openList, { primary: false });
+      extra.forEach(({ option, index }, i) =>
+        press(shortLabel(option), x, y - i * 48, () => play(index), { primary: false, size: 18 }),
+      );
+    };
+
+    /** What the last other player did, in pictures. */
+    const note = (x, y) => {
+      if (!state.note) return;
+      const strip = new Container();
+      let at = 0;
+      const words = text(ui, state.note.text, { size: 19, color: THEME.dim, anchor: [0, 0.5] });
+      strip.addChild(words);
+      at = words.width + 14;
+      for (const piece of state.note.pieces) {
+        if (piece.sign) {
+          const sign = text(ui, piece.sign, { size: 22, color: THEME.cream, anchor: [0, 0.5] });
+          add(sign, at, 0, null, strip);
+          at += sign.width + 4;
+        }
+        if (piece.kind === "token") {
+          add(token(ui, piece.id, 32), at + 16, 0, null, strip);
+          at += 36;
+        } else {
+          add(cardFace(ui, piece.card, 26, 36), at, -18, null, strip);
+          at += 32;
+        }
+      }
+      add(strip, x - at / 2, y, { kind: "note", zone: "note", label: state.note.text, oy: -18, w: at, h: 36 });
+    };
+
+    const opponentAt = (player, x, y, s) => {
+      const node = opponent(ui, player);
+      node.scale.set(s);
+      add(node, x, y);
+    };
+
+    /** Shared piles and values, one under another. */
+    const writtenOut = written(table.piles, table.values);
+    const lines = (x, y, width) => {
+      if (!writtenOut.length) return 0;
+      const node = text(ui, writtenOut.join("\n"), { size: 16, color: THEME.dim, wrap: width });
+      add(node, x, y);
+      return node.height;
+    };
+
+    let H = view.H;
+    if (!view.narrow) {
+      // The edge of the table behind the own area.
+      root.addChild(new Graphics().ellipse(W / 2, H + 40, W * 0.46, 250).fill({ color: "#ffffff", alpha: 0.035 }));
+
+      // Opponents on an arc: the outer ones a little lower.
+      const n = others.length;
+      const space = W - 2 * 96;
+      const s = Math.min(1.05, (space - (n - 1) * 20) / Math.max(1, n * OPPONENT.width));
+      const w = OPPONENT.width * s;
+      others.forEach((player, i) => {
+        const x = n === 1 ? (W - w) / 2 : n === 2 ? W * (i ? 0.73 : 0.27) - w / 2 : 96 + (i * (space - w)) / (n - 1);
+        const off = n > 2 ? Math.abs(i - (n - 1) / 2) / ((n - 1) / 2) : 0;
+        opponentAt(player, x, 6 + off * 10, s);
+      });
+
+      const top = 162;
+      const ownTop = 752;
+      // The strip between the market and the own area shows the last move of the others.
+      const noteHeight = 34;
+      const rowCount = Math.max(1, rows.length);
+      const gapY = 10;
+      const gapX = 11;
+      let cardH = Math.min(220, Math.floor((ownTop - noteHeight - top - (rowCount - 1) * gapY) / rowCount));
+      let cardW = Math.round(cardH / 1.4);
+      const d = 88;
+      const bankColumns = shared.length > 3 ? 2 : 1;
+      const bankW = shared.length ? bankColumns * d + (bankColumns - 1) * 30 : 0;
+      const sideColumns = sideCards.length ? Math.ceil(sideCards.length / rowCount) : 0;
+      const widthOf = (cw) =>
+        columns * (cw + gapX) - gapX + (sideColumns ? sideColumns * (cw + gapX) - gapX : 0) + bankW;
+      const gaps = (sideColumns ? 1 : 0) + (bankW ? 1 : 0);
+      if (widthOf(cardW) + gaps * 32 > W - 32) {
+        const cards = columns + sideColumns;
+        cardW = Math.floor((W - 32 - gaps * 32 - bankW - gapX * (cards - gaps)) / cards);
+        cardH = Math.round(cardW * 1.4);
+      }
+      const between = gaps ? clamp((W - widthOf(cardW)) / (gaps + 2), 32, 64) : 0;
+      const total = widthOf(cardW) + gaps * between;
+      let x = (W - total) / 2;
+
+      if (sideColumns) {
+        sides.forEach((side) => zoneBox(side.name, x, top, sideColumns * (cardW + gapX), rowCount * (cardH + gapY)));
+        sideCards.forEach((card, i) =>
+          marketCard(card, x + Math.floor(i / rowCount) * (cardW + gapX), top + (i % rowCount) * (cardH + gapY), cardW, cardH),
+        );
+        x += sideColumns * (cardW + gapX) - gapX + between;
+      }
+      const marketX = x;
+      const marketW = columns * (cardW + gapX) - gapX;
+      rowsAt(marketX, top, cardW, cardH, gapX, gapY);
+      const marketBottom = top + rows.length * (cardH + gapY) - gapY;
+      x += marketW + between;
+
+      if (shared.length) {
+        const lines = Math.ceil(shared.length / bankColumns);
+        const step = Math.min(cardH + gapY, (ownTop - 36 - top) / lines);
+        table.banks.forEach((bank) => zoneBox(bank.name, x, top, bankW, lines * step));
+        shared.forEach((entry, i) =>
+          bankStack(entry, x + d / 2 + (i % bankColumns) * (d + 30), top + Math.floor(i / bankColumns) * step + step - d / 2 - 40, d),
+        );
+      }
+      const actionsX = shared.length ? x + bankW / 2 : W / 2;
+      actions(actionsX, ownTop - 18);
+      lines(16, ownTop - 30 - 20 * writtenOut.length, 240);
+      note(marketX + marketW / 2, Math.min(marketBottom + 19, ownTop - 18));
+
+      if (me) {
+        const own = ownArea(ui, me, { width: W, narrow: false });
+        add(own, 0, H - 4 - own.boxHeight * own.scale.y);
+      }
+    } else {
+      // Room for the menu button in the corner.
+      let y = 48 / view.scale;
+      const perRow = 2;
+      const s = Math.min(1, (W - 24) / perRow / OPPONENT.width);
+      others.forEach((player, i) => {
+        const alone = i === others.length - 1 && i % perRow === 0;
+        const x = alone ? (W - OPPONENT.width * s) / 2 : 8 + (i % perRow) * (W / perRow);
+        opponentAt(player, x, y + Math.floor(i / perRow) * (OPPONENT.height * s + 14), s);
+      });
+      y += Math.ceil(others.length / perRow) * (OPPONENT.height * s + 14) + 8;
+
+      const gap = 8;
+      const cardW = Math.min(132, Math.floor((W - 24 - (columns - 1) * gap) / columns));
+      const cardH = Math.round(cardW * 1.4);
+      rowsAt((W - columns * (cardW + gap) + gap) / 2, y, cardW, cardH, gap, 10);
+      y += rows.length * (cardH + 10) + 6;
+
+      if (sideCards.length) {
+        const per = Math.max(1, Math.floor((W - 16) / (cardW + gap)));
+        const inRow = Math.min(per, sideCards.length);
+        const x0 = (W - inRow * (cardW + gap) + gap) / 2;
+        sides.forEach((side) => zoneBox(side.name, x0, y, inRow * (cardW + gap), cardH));
+        sideCards.forEach((card, i) =>
+          marketCard(card, x0 + (i % per) * (cardW + gap), y + Math.floor(i / per) * (cardH + 10), cardW, cardH),
+        );
+        y += Math.ceil(sideCards.length / per) * (cardH + 10) + 6;
+      }
+      if (shared.length) {
+        const per = Math.min(6, shared.length);
+        const d = Math.min(92, (W - 32) / per - 18);
+        const step = (W - 16) / per;
+        const lines = Math.ceil(shared.length / per);
+        table.banks.forEach((bank) => zoneBox(bank.name, 8, y, W - 16, lines * (d + 90)));
+        shared.forEach((entry, i) =>
+          bankStack(entry, 8 + (i % per) * step + step / 2, y + Math.floor(i / per) * (d + 90) + d / 2 + 66, d),
+        );
+        y += lines * (d + 100);
+      }
+      y += 8 + lines(16, y, W - 32);
+      actions(W / 2, y + 20);
+      y += 48 * Math.max(1, Math.min(extra.length, MAX_EXTRA));
+      if (state.note) {
+        note(W / 2, y + 16);
+        y += 48;
+      }
+      if (me) {
+        const own = ownArea(ui, me, { width: W, narrow: true });
+        add(own, 0, y + 8);
+        y += own.boxHeight + 16;
+      }
+      H = y;
+    }
+
+    for (const { node, meta } of registered) {
+      const { w = 0, h = 0, ox = 0, oy = 0, ...rest } = meta;
+      items.push({ ...rest, ...toRoot(node, ox, oy, w, h) });
+    }
+
+    if (live && info.result) {
+      const banner = new Container();
+      banner.eventMode = "none";
+      const words = text(ui, info.status, {
+        size: view.narrow ? 28 : 32,
+        color: THEME.gold,
+        anchor: [0.5, 0.5],
+        wrap: Math.min(W - 80, 900),
+        align: "center",
+      });
+      banner.addChild(
+        new Graphics()
+          .roundRect(-words.width / 2 - 30, -words.height / 2 - 18, words.width + 60, words.height + 36, 24)
+          .fill({ color: "#14121a", alpha: 0.92 })
+          .stroke({ color: THEME.gold, width: 2 }),
+        words,
+      );
+      const y = view.narrow ? Math.min(H - 80, view.height / view.scale / 2) : 450;
+      add(banner, W / 2, y);
+      items.push({ kind: "banner", zone: "banner", label: info.status, x: 0, y: y - 40, width: W, height: 80 });
+    }
+
+    for (const target of live ? state.latest : []) {
+      const box = locate({ items }, target.zone, target.id, target.card);
+      if (!box || box.kind === "zone" || box.kind === "player") continue;
+      const ring = new Graphics();
+      if (box.kind === "stack" || box.kind === "token") ring.circle(box.x + box.width / 2, box.y + box.height / 2, box.width / 2 + 5);
+      else ring.roundRect(box.x - 4, box.y - 4, box.width + 8, box.height + 8, 12);
+      ring.stroke({ color: THEME.gold, width: 4 });
+      ring.eventMode = "none";
+      root.addChild(ring);
+    }
+
+    if (live && state.popover) popover(ui, root, items, view, H);
+
+    return { root, items, view, H };
+  }
+
+  /** A big copy of the clicked card with a button for each move it offers. */
+  function popover(ui, root, items, view, H) {
+    const { card, pile, moves } = state.popover;
+    const { W } = view;
+    const shade = new Graphics().rect(0, 0, W, H).fill({ color: "#0b0910", alpha: 0.72 });
+    clickable(shade, closePopover).cursor = "default";
+    root.addChild(shade);
+
+    const width = 240;
+    const height = 336;
+    const verbs = moves.map((i) => verb(state.table.options[i]));
+    const labels = new Set(verbs).size === verbs.length ? verbs : moves.map((i) => String(state.table.options[i].label));
+    const total = height + 24 + (moves.length + 1) * 52;
+    // On a tall table the box has to be where the player is looking.
+    const centre = view.narrow ? (host.scrollTop + view.height / 2) / view.scale : H / 2;
+    const top = clamp(centre - total / 2, 8, Math.max(8, H - total - 8));
+
+    const face = card ? cardFace(ui, { ...card, glow: false }, width, height) : deck(ui, pile, width, height);
+    face.position.set((W - width) / 2, top);
+    face.eventMode = "static";
+    root.addChild(face);
+    let at = top + height + 36;
+    const push = (label, onTap, options) => {
+      const node = button(ui, label, onTap, { minWidth: width, ...options });
+      node.position.set(W / 2, at);
+      root.addChild(node);
+      items.push({
+        kind: "button",
+        zone: "popover",
+        id: label,
+        label,
+        playable: true,
+        x: W / 2 - node.boxWidth / 2,
+        y: at - node.boxHeight / 2,
+        width: node.boxWidth,
+        height: node.boxHeight,
+      });
+      at += 52;
+    };
+    moves.forEach((index, i) => push(labels[i], () => play(index)));
+    push("Anuluj", closePopover, { primary: false });
+  }
+
+  function draw() {
+    if (gone || !state.table) return;
+    const next = compose(state.table, true);
+    const { view, H, root } = next;
+    root.scale.set(view.scale);
+    const height = view.narrow ? Math.max(view.height, H * view.scale) : view.height;
+    app.renderer.resize(view.width, height);
+    root.position.set(view.narrow ? 0 : (view.width - view.W * view.scale) / 2, view.narrow ? 0 : (view.height - H * view.scale) / 2);
+    host.style.overflowY = view.narrow ? "auto" : "hidden";
+    app.stage.removeChildren().forEach((old) => old.destroy({ children: true }));
+    app.stage.addChild(root);
+    shown = next;
+  }
+
+  // Redraws after the click that caused them: a piece must not be destroyed while it reports it.
+  let drawing = false;
+  const redraw = () => {
+    if (drawing) return;
+    drawing = true;
+    queueMicrotask(() => {
+      drawing = false;
+      draw();
+    });
+  };
+
+  function clear() {
+    state.selection = { zone: null, ids: [] };
+    redraw();
+  }
+
+  function onToken(bank, id) {
+    if (state.busy) return;
+    const ids = state.selection.zone === bank.name ? state.selection.ids : [];
+    state.selection = { zone: bank.name, ids: toggle(ids, id, bank.moves) };
+    redraw();
+  }
+
+  function onCard(card) {
+    if (state.busy) return;
+    state.popover = { card, moves: card.moves };
+    redraw();
+  }
+
+  function onDeck(pile) {
+    if (state.busy) return;
+    state.popover = { pile, moves: pile.moves };
+    redraw();
+  }
+
+  function closePopover() {
+    state.popover = null;
+    redraw();
+  }
+
+  function play(index) {
+    if (state.busy || index === undefined) return;
+    state.busy = true;
+    state.popover = null;
+    state.selection = { zone: null, ids: [] };
+    redraw();
+    state.info.play(index);
+  }
+
+  /** The box of a zone or of one piece in it, as an event names them. */
+  function locate(scene, zoneName, id, card) {
+    if (typeof zoneName !== "string") return undefined;
+    const { base, index } = parseZone(zoneName);
+    const inZone = scene.items.filter((item) => {
+      if (item.zone === zoneName) return true;
+      const own = parseZone(item.zone);
+      return sameZone(own.base, base) && own.index === index;
+    });
+    const exactly = id === null || id === undefined ? undefined : inZone.find((i) => i.kind !== "zone" && String(i.id) === String(id));
+    const byColour = card?.accent === undefined ? undefined : inZone.find((i) => i.kind === "pile" && i.id === card.accent);
+    return (
+      exactly ??
+      byColour ??
+      inZone.find((i) => i.kind === "zone") ??
+      inZone[0] ??
+      scene.items.find((i) => i.kind === "player" && i.id === index)
+    );
+  }
+
+  /** A copy of the piece that flies, at the size of the box it starts from. */
+  function ghost(scene, table, event, id, box) {
+    const ui = { symbols: table.symbols, pictures, resolution: dpr, register: () => {} };
+    const node = new Container();
+    const symbol = event.token ?? event.good;
+    if (symbol !== undefined) {
+      node.addChild(token(ui, symbol, clamp(Math.min(box.width, box.height), 32, 92)));
+      return node;
+    }
+    const card = id === null ? undefined : (findCard(table, event, id) ?? findCard(state.table, event, id));
+    const sample = scene.items.find((i) => i.kind === "deck");
+    const width = sample?.width ?? 100;
+    const height = sample?.height ?? 140;
+    const back = () => {
+      const deckNumber = parseZone(event.from).base === "deck" ? parseZone(event.from).index : undefined;
+      const art = state.table.rows.find((r) => r.deck?.id === deckNumber)?.deck.art;
+      return { hidden: true, art, cost: [] };
+    };
+    const face = cardFace(ui, card ? { ...card, glow: false } : back(), width, height);
+    face.position.set(-width / 2, -height / 2);
+    node.addChild(face);
+    return node;
+  }
+
+  /** One frame-driven movement; the timer covers a background tab, which gets no frames. */
+  function tween(ms, step) {
+    return new Promise((resolve) => {
+      const start = performance.now();
+      let over = false;
+      const end = () => {
+        if (over) return;
+        over = true;
+        resolve();
+      };
+      const tick = (now) => {
+        if (over || gone) return end();
+        const t = clamp((now - start) / ms, 0, 1);
+        step(t);
+        if (t < 1) requestAnimationFrame(tick);
+        else end();
+      };
+      requestAnimationFrame(tick);
+      setTimeout(end, ms + 300);
+    });
+  }
+
+  async function fly(from, to, table, events) {
+    const flights = [];
+    for (const event of events) {
+      if (event.type !== "move") continue;
+      for (const id of pieces(event).slice(0, MAX_GHOSTS)) {
+        const card = id === null ? undefined : (findCard(table, event, id) ?? findCard(state.table, event, id));
+        const piece = event.token ?? event.good ?? id;
+        const start = locate(from, event.from, piece, card);
+        const end = locate(to, event.to, piece, card) ?? locate(from, event.to, piece, card);
+        if (!start || !end) continue;
+        const node = ghost(from, table, event, id, start);
+        const a = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
+        const b = { x: end.x + end.width / 2, y: end.y + end.height / 2 };
+        const shrink = event.token === undefined && event.good === undefined ? clamp(end.width / (start.width || 1), 0.3, 1.2) : 1;
+        node.position.set(a.x, a.y);
+        node.visible = false;
+        from.root.addChild(node);
+        const delay = flights.length * 90;
+        flights.push(
+          sleep(delay).then(() => {
+            if (gone || node.destroyed) return;
+            node.visible = true;
+            return tween(FLIGHT_MS, (t) => {
+              if (node.destroyed) return;
+              const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+              node.position.set(a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e - Math.sin(Math.PI * t) * 40);
+              node.scale.set(1 + (shrink - 1) * e);
+            }).then(() => {
+              if (!node.destroyed) node.destroy({ children: true });
+            });
+          }),
+        );
+      }
+    }
+    await Promise.all(flights);
+  }
+
+  /** "Gracz 2 bierze:" and the pieces, for the latest move of somebody else. */
+  function noteOf(moves, table) {
+    for (const { events } of moves.toReversed()) {
+      const seat = events.find((e) => e.seat !== undefined && e.seat !== table.seat)?.seat;
+      if (seat === undefined) continue;
+      const mine = events.filter((e) => e.seat === seat);
+      const who = `Gracz ${seat + 1}`;
+      const cards = [];
+      const gained = [];
+      const paid = [];
+      const targets = [];
+      for (const e of mine.filter((e) => e.type === "move")) {
+        const symbol = e.token ?? e.good;
+        if (symbol !== undefined) {
+          (parseZone(e.from).index === seat ? paid : gained).push(...Array(Math.min(e.count ?? 1, 8)).fill(symbol));
+          continue;
+        }
+        targets.push(parseZone(e.to).base);
+        for (const id of pieces(e).slice(0, 3)) {
+          const card = id === null ? undefined : (findCard(table, e, id) ?? findCard(state.table, e, id));
+          cards.push({ kind: "card", card: card ? { ...card, glow: false, title: undefined, cost: [] } : { hidden: true, cost: [] } });
+        }
+      }
+      const tokens = (ids, sign) => ids.slice(0, 8).map((id, i) => ({ kind: "token", id, sign: i ? "" : sign }));
+      const shownPieces = [...cards, ...tokens(gained, cards.length ? "+" : ""), ...tokens(paid, "−")];
+      if (!shownPieces.length) return { text: `${who}: ${mine[0].type === "pass" ? "pas" : "ruch"}`, pieces: [] };
+      const to = (name) => targets.some((base) => base.startsWith(name));
+      const verbs = to("card") ? "kupuje" : to("reserve") ? "rezerwuje" : to("patron") ? "przyjmuje" : gained.length ? "bierze" : "oddaje";
+      return { text: `${who} ${verbs}:`, pieces: shownPieces };
+    }
+    return null;
+  }
+
+  const observer = new ResizeObserver(() => redraw());
+  observer.observe(host);
+
+  // For tests: what is on the canvas, in pixels of the page.
+  window.__table = {
+    snapshot() {
+      if (!shown) return null;
+      const box = app.canvas.getBoundingClientRect();
+      const { x, y } = shown.root.position;
+      const s = shown.view.scale;
+      return {
+        busy: state.busy,
+        version: state.info?.version,
+        items: shown.items
+          .filter((i) => i.kind !== "zone")
+          .map((i) => ({ ...i, x: box.left + x + i.x * s, y: box.top + y + i.y * s, width: i.width * s, height: i.height * s })),
+      };
+    },
+  };
+
+  return {
+    /** Stops clicks while a move is on its way. */
+    lock() {
+      state.busy = true;
+    },
+
+    /** Flies the pieces of `moves` on the table as it was, before `table` is shown. */
+    async animate(moves, table) {
+      state.busy = true;
+      // A redraw of the old highlight would remove the pieces in flight.
+      clearTimeout(latestTimer);
+      await pictures.prepare(table);
+      if (gone || !shown || !state.table) return;
+      state.popover = null;
+      state.selection = { zone: null, ids: [] };
+      state.latest = [];
+      draw();
+      if (reducedMotion() || document.hidden) return;
+      const after = compose(table, false);
+      for (const { events } of moves.slice(-ANIMATED_MOVES)) {
+        if (gone || document.hidden) break;
+        await fly(shown, after, table, events);
+        await sleep(PAUSE_MS);
+      }
+      after.root.destroy({ children: true });
+    },
+
+    /** Draws `table`; `moves` are the ones it has not shown yet. */
+    async show(table, info, moves = []) {
+      await pictures.prepare(table);
+      if (gone) return;
+      const stale = state.info?.version !== info.version;
+      state.info = info;
+      state.busy = false;
+      if (stale) {
+        state.popover = null;
+        state.selection = { zone: null, ids: [] };
+      }
+      if (moves.length) {
+        state.note = noteOf(moves, table) ?? state.note;
+        state.latest = moves.at(-1).events.flatMap((e) =>
+          e.type === "move"
+            ? pieces(e).map((id) => ({ zone: e.to, id: e.token ?? e.good ?? id, card: findCard(table, e, id) }))
+            : [],
+        );
+        clearTimeout(latestTimer);
+        latestTimer = setTimeout(() => {
+          state.latest = [];
+          redraw();
+        }, LATEST_MS);
+      }
+      state.table = table;
+      draw();
+    },
+
+    destroy() {
+      gone = true;
+      clearTimeout(latestTimer);
+      observer.disconnect();
+      delete window.__table;
+      app.destroy({ removeView: true }, { children: true });
+      pictures.destroy();
+    },
+  };
+
+  function shortLabel(option) {
+    const label = typeof option?.label === "string" ? option.label : "Ruch";
+    return label.length <= 32 ? label : `${label.slice(0, 31)}…`;
+  }
+}

@@ -10,6 +10,8 @@ const main = document.getElementById("main");
 const errorBox = document.getElementById("error");
 /** Grows on every navigation, so that late replies and old polls are dropped. */
 let page = 0;
+/** Undoes what the current page added outside `main`. */
+let leave = () => {};
 
 async function api(path, { token, body } = {}) {
   const headers = {};
@@ -108,6 +110,8 @@ async function presentationOf(id) {
 async function table(current, token) {
   let version;
   let presentation;
+  // The canvas table: undefined until it is first needed, null when it cannot be drawn.
+  let board;
   // One log for the whole visit, so that screen readers only announce the new lines.
   const lines = el("ul", { className: "log" });
   lines.setAttribute("aria-live", "polite");
@@ -126,14 +130,59 @@ async function table(current, token) {
     return run;
   };
 
+  const closeBoard = () => {
+    board?.destroy();
+    board = null;
+    document.body.classList.remove("at-table");
+  };
+
+  /** Draws the canvas table; false when the page has to show the HTML one instead. */
+  const drawBoard = async (style, data, fresh) => {
+    try {
+      if (!board) {
+        const { createBoard } = await import("./table/view.js");
+        const made = await createBoard(style);
+        if (current !== page) {
+          made.destroy();
+          return true;
+        }
+        board = made;
+        leave = closeBoard;
+        document.body.classList.add("at-table");
+        main.replaceChildren();
+      }
+      await board.draw(data, {
+        fresh,
+        name: playerName(data),
+        status: status(data),
+        play: async (index) => {
+          errorBox.textContent = "";
+          try {
+            await show(await api("/api/seat/move", { token, body: { version: data.version, index } }));
+          } catch (error) {
+            fail(error);
+            version = undefined; // the next poll redraws everything
+          }
+        },
+      });
+      return true;
+    } catch (error) {
+      console.error(error);
+      if (current === page) closeBoard();
+      return false;
+    }
+  };
+
   const draw = async (data) => {
     presentation ??= presentationOf(data.game.id);
     const style = await presentation;
     if (style === undefined) presentation = undefined; // the next redraw tries again
-    if (current !== page || (version !== undefined && data.version < version)) return;
-    // A poll and a move may both bring the same events.
+    // A poll and a move may both bring the same state. Drawing it again would unlock the
+    // table while the next move is still on its way.
+    if (current !== page || (version !== undefined && data.version <= version)) return;
     const fresh = version === undefined ? [] : data.events.filter((e) => e.version > version);
     version = data.version;
+    if (style && board !== null && (await drawBoard(style, data, fresh))) return;
     let busy = false;
     const play = async (index) => {
       if (busy) return;
@@ -219,7 +268,10 @@ async function table(current, token) {
     } catch (error) {
       if (current !== page) return;
       fail(error);
-      if (error.status === 404) return main.replaceChildren();
+      if (error.status === 404) {
+        leave();
+        return main.replaceChildren();
+      }
     }
     setTimeout(poll, POLL_MS);
   };
@@ -229,6 +281,8 @@ async function table(current, token) {
 function route() {
   const current = ++page;
   errorBox.textContent = "";
+  leave();
+  leave = () => {};
   main.replaceChildren("Wczytywanie…");
   const token = new URLSearchParams(location.hash.slice(1)).get("s");
   (token ? table(current, token) : lobby(current)).catch(fail);

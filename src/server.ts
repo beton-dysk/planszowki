@@ -10,6 +10,9 @@ import { TableError, Tables } from "./tables.js";
 
 // Resolved from the compiled file (dist/src/server.js).
 const DEFAULT_WEB_DIR = fileURLToPath(new URL("../../web", import.meta.url));
+// The browser library of the table comes from the installed package: no CDN, no copy in the repository.
+const PIXI_FILE = fileURLToPath(new URL("../../node_modules/pixi.js/dist/pixi.min.mjs", import.meta.url));
+const PIXI_PATH = "/vendor/pixi.js";
 
 /** Table request bodies are a game id and a few seats, or one move. */
 const MAX_BODY_BYTES = 1024;
@@ -60,7 +63,7 @@ function sendCached(req: IncomingMessage, res: ServerResponse, type: string, bod
 
 /** One hash over every file of the web directory: it changes when any of them does. */
 async function buildVersion(root: string): Promise<string> {
-  const hash = createHash("sha256");
+  const hash = createHash("sha256").update(await readFile(PIXI_FILE));
   for (const name of (await readdir(root, { recursive: true })).sort()) {
     // Directories fail to read and add only their name.
     const body = await readFile(join(root, name)).catch(() => Buffer.alloc(0));
@@ -199,6 +202,15 @@ export function createApp(
       const presentation = generator.games.presentation(generated);
       if (!presentation) return sendJson(res, 404, { error: "Nie znaleziono" });
       return sendCached(req, res, "application/json; charset=utf-8", JSON.stringify(presentation));
+    }
+    // Served as it is: rewriting references inside a minified library could break it.
+    if (path === PIXI_PATH) {
+      try {
+        return sendCached(req, res, CONTENT_TYPES[".js"]!, await readFile(PIXI_FILE));
+      } catch (error) {
+        console.error(error);
+        return sendText(res, 404, "Nie znaleziono");
+      }
     }
     const found = await readStatic(webDir, path);
     if (!found || (found.file.includes(`${sep}present${sep}`) && !validPresentation(found))) {

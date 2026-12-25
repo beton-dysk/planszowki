@@ -28,6 +28,8 @@ export interface CardStyle {
 /** A move matches a clicked item when one of these keys of the move is (or lists) its id. */
 export interface Click {
   fields: string[];
+  /** Move types that light the item up on the canvas; without it any move does. */
+  glow?: string[];
 }
 
 export type Part =
@@ -115,7 +117,7 @@ const map =
     }
   };
 
-const click = shape({ fields: list(key) });
+const click = shape({ fields: list(key), "glow?": list(key) });
 const base = { type: rule(() => true, ""), key, title: text };
 const PARTS: Record<string, Check> = {
   value: shape(base),

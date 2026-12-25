@@ -2,8 +2,8 @@
 
 A game's rules work with ids (`cinnabar`, card `17`). How the table looks is described
 separately, in `web/present/<game id>.json`. The seat page draws the seat view with it
-(`web/render.js`). A game without a file, and every part of a view that the file does not
-cover, is shown as a readable nested list.
+(see [The table](#the-table)). A game without a file, and every part of a view that the file
+does not cover, is shown as a readable nested list.
 
 The schema is `src/present/schema.ts`. The server answers 404 for a file that does not pass
 it (the reason is logged), and the page then uses the list. Unknown fields are errors.
@@ -104,5 +104,33 @@ row index for `deckClick`. Items with a matching move are highlighted. A click p
 move when exactly one matches, and otherwise offers the matching moves. In a `players` zone
 only the seat's own panel is clickable.
 
-All legal moves are also buttons in a list, which starts folded only when every move can be
-made on the table.
+`click.glow` lists move types (the move's `type`): an item lights up only when one of its
+moves has such a type, e.g. `["buy"]` for the cards a player can afford. Without it any move
+lights the item.
+
+All legal moves are also buttons in a list.
+
+## The table
+
+The seat page draws the table on a canvas with PixiJS (`web/table/`), served by the app as
+`/vendor/pixi.js` from the installed package. The zone types decide where things go: `rows`
+in the middle (with card levels, the highest on top), shared `cards` beside them, shared
+`tokens` as stacks on the other side, `players` as the seat's own area below and the
+opponents above. Of a player's zones, `cards` with a `click` is the reserve, `cards` whose
+style has an `accent` are piles by colour, and other `cards` are awards.
+
+| Module | What it holds |
+|---|---|
+| `model.js` | what is on the table and which moves each piece makes (no drawing) |
+| `components.js` | token, token stack, card, deck, pile of cards, button |
+| `seats.js` | own area and opponent |
+| `scene.js` | layout for wide and narrow windows, clicks, flying pieces |
+| `view.js` | the page around the canvas: the list of moves and the log |
+
+A move is made by clicking: tokens are lifted and then confirmed, a card or deck opens a
+large copy with a button per move. A button is named by the start of the move's `label`
+(up to the colon). If the browser cannot draw a canvas, the page shows the HTML table of
+`web/render.js`.
+
+`window.__table.snapshot()` lists the pieces on the canvas with their zone, id, count and
+box in page pixels, for tests in a browser.
