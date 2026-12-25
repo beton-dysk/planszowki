@@ -1,4 +1,14 @@
 services:
+  # Docker creates a missing bind mount directory as root: hand it to the app's user.
+  data-init:
+    image: busybox:1.37
+    command: ["chown", "-R", "1000:100", "/data"]
+    network_mode: none
+    mem_limit: 64m
+    restart: "no"
+    volumes:
+      - /share/Container/stacks/ops/${APP_NAME}/data:/data
+
   app:
     build: .
     container_name: ${APP_NAME}
@@ -8,10 +18,17 @@ services:
     mem_limit: 768m
     # Reaps processes the CLI leaves behind.
     init: true
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    # GENERATE_PASSWORD (required by the design API) and the model keys come from here.
     env_file:
       - .env
     environment:
       - APP_PORT=${APP_PORT:-3000}
+      - DATA_DIR=/app/data
+    volumes:
+      - /share/Container/stacks/ops/${APP_NAME}/data:/app/data
     networks:
       - infra_network
     labels:
