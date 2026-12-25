@@ -10,6 +10,15 @@ RUN npm run build
 FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production APP_PORT=3000
+# Claude Code CLI for the "claude" model provider. It is a native binary; these
+# are the libraries it needs on Alpine. It keeps its own files under HOME.
+ARG CLAUDE_CODE_VERSION=2.1.358
+RUN apk add --no-cache libgcc libstdc++ \
+  && npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
+  && npm cache clean --force \
+  && claude --version \
+  && mkdir -p /home/node && chown -R 1000:100 /home/node
+ENV HOME=/home/node DISABLE_AUTOUPDATER=1
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist/src ./dist/src
