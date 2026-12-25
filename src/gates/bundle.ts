@@ -69,7 +69,14 @@ function bundleRuntime(): Promise<string> {
     target: "es2023",
     write: false,
     logLevel: "silent",
-  }).then((result) => `(function (${CAPTURED}) {\n${result.outputFiles[0]!.text}})(${CAPTURED});`);
+  }).then(
+    (result) => `(function (${CAPTURED}) {\n${result.outputFiles[0]!.text}})(${CAPTURED});`,
+    (error: unknown) => {
+      // Do not keep a failure: the next call tries again.
+      runtime = undefined;
+      throw error;
+    },
+  );
   return runtime;
 }
 
