@@ -1,12 +1,14 @@
 // The seat page with a canvas table: the canvas fills the window, and a folding menu keeps
 // the same game as text, with a button for every legal move. Game data only goes in as text.
-import { describe } from "../animate.js";
-import { el, optionLabel, tree } from "../render.js";
-import { buildTable, findCard, parseZone, sameZone } from "./model.js";
+import { el, icon, optionLabel, tree } from "../render.js";
+import { entries, entryText } from "./log.js";
+import { buildTable } from "./model.js";
 import { createScene } from "./scene.js";
 
-/** Sentences the log keeps. */
-const LOG_LINES = 8;
+/** How long the news of a new patron stays. */
+const ANNOUNCE_MS = 4000;
+/** Pictures of one kind of token in a log entry. */
+const MAX_TOKENS = 10;
 
 /**
  * Returns `{ node, draw, destroy }`, or throws when the browser cannot draw the canvas.
@@ -18,7 +20,7 @@ export async function createBoard(presentation) {
   const heading = el("h2");
   const state = el("p");
   const moves = el("div", { className: "options" });
-  const lines = el("ul", { className: "log" });
+  const lines = el("ol", { className: "history-list" });
   const rest = el("div");
   const drawer = el(
     "details",
@@ -32,14 +34,22 @@ export async function createBoard(presentation) {
       state,
       moves,
       rest,
-      el("h3", {}, "Co się działo"),
-      lines,
     ),
   );
+  // The whole game, the newest move first.
+  const history = el(
+    "details",
+    { className: "history" },
+    el("summary", {}, "Dziennik"),
+    el("div", { className: "drawer-body" }, el("h3", {}, "Co się działo"), lines),
+  );
+  drawer.addEventListener("toggle", () => drawer.open && (history.open = false));
+  history.addEventListener("toggle", () => history.open && (drawer.open = false));
+  const announce = el("button", { type: "button", className: "announce", hidden: true });
   // The drawer is closed most of the time, so news are announced from here.
   const news = el("p", { className: "sr-only" });
   news.setAttribute("aria-live", "polite");
-  const node = el("div", { className: "board" }, stage, drawer, news);
+  const node = el("div", { className: "board" }, stage, history, drawer, announce, news);
   // The scene measures its host, so it has to be on the page.
   document.body.append(node);
   let scene;
@@ -51,31 +61,85 @@ export async function createBoard(presentation) {
   }
   let previous = null;
   let gone = false;
+  /** The newest move in the log. */
+  let logged = 0;
+  let latest = null;
+  let announceTimer;
+
+  const asset = (art) => `/assets/${presentation.game}/${art}.svg`;
+
+  /** A picture of the log; pigments have no names here. */
+  const picture = (piece) => {
+    if (piece.kind === "token") {
+      const symbol = presentation.symbols[piece.id];
+      return Array.from({ length: Math.min(piece.count, MAX_TOKENS) }, () =>
+        symbol?.art ? el("img", { className: "history-token", src: asset(symbol.art), alt: "żeton" }) : icon(symbol),
+      );
+    }
+    const { card } = piece;
+    const box = el("span", { className: card.hidden ? "history-card hidden-card" : "history-card" });
+    if (card.art) box.append(el("img", { src: asset(card.art), alt: card.hidden ? "zakryta karta" : "karta" }));
+    else box.append(card.hidden ? "?" : "");
+    if (card.points) box.append(el("b", {}, String(card.points)));
+    return [box];
+  };
+
+  const line = (entry, name) => {
+    const who = name(entry.seat);
+    return el(
+      "li",
+      {},
+      el("strong", {}, `${who[0].toUpperCase()}${who.slice(1)}`),
+      ...entry.parts.map((part) => el("span", {}, ` ${part.words} `, ...part.pieces.flatMap(picture))),
+    );
+  };
+
+  const dismiss = () => {
+    clearTimeout(announceTimer);
+    announce.hidden = true;
+  };
+  announce.addEventListener("click", dismiss);
+
+  /** Says clearly who has just received a patron. */
+  const celebrate = (list, name) => {
+    const news = list.flatMap((entry) => entry.parts.filter((p) => p.kind === "patron").map((part) => ({ entry, part })));
+    if (!news.length) return;
+    announce.replaceChildren(
+      ...news.map(({ entry, part }) =>
+        el("span", { className: "announce-line" }, ...part.pieces.flatMap(picture), entryText({ ...entry, parts: [part] }, name)),
+      ),
+    );
+    announce.hidden = false;
+    clearTimeout(announceTimer);
+    announceTimer = setTimeout(dismiss, ANNOUNCE_MS);
+  };
 
   return {
     node,
 
-    /** `play(index)` sends a move; `fresh` are the moves not shown yet. */
-    async draw(data, { fresh, play, name, status }) {
+    /** `play(index)` sends a move; `fresh` are the moves not shown yet, `history` all of them. */
+    async draw(data, { fresh, history, play, name, status }) {
       const table = buildTable(presentation, data.view, data);
+      const added = entries(
+        history.filter((e) => e.version > logged),
+        previous ? [table, previous] : [table],
+      );
+      logged = Math.max(logged, data.version);
+      for (const entry of added) lines.prepend(line(entry, name));
+      latest = added.at(-1) ?? latest;
       if (fresh.length) {
         scene.lock();
         drawer.open = false;
         for (const button of moves.querySelectorAll("button")) button.disabled = true;
-        const zoneTitle = (zone) =>
-          [...table.zoneTitles].find(([key]) => sameZone(key, parseZone(zone).base))?.[1] ?? "";
-        const card = (event, id) => (findCard(table, event, id) ?? (previous && findCard(previous, event, id)))?.label;
-        const said = fresh.flatMap(({ events }) => describe(events, { name, symbols: presentation.symbols, card, zoneTitle }));
-        for (const sentence of said) lines.append(el("li", {}, sentence));
-        while (lines.children.length > LOG_LINES) lines.firstChild.remove();
-        news.textContent = said.join(" ");
+        news.textContent = added.map((entry) => `${entryText(entry, name)}.`).join(" ");
         await scene.animate(fresh, table);
       }
       if (gone) return;
       previous = table;
       const info = { version: data.version, toMove: data.toMove, result: data.result, status, play };
-      await scene.show(table, info, fresh);
+      await scene.show(table, info, fresh, latest);
       if (gone) return;
+      if (fresh.length) celebrate(added, name);
       heading.textContent = data.game.title;
       state.replaceChildren(`Jesteś: gracz ${data.seat + 1}. `, el("strong", {}, status));
       if (!fresh.length) news.textContent = status;
@@ -97,6 +161,7 @@ export async function createBoard(presentation) {
 
     destroy() {
       gone = true;
+      clearTimeout(announceTimer);
       scene.destroy();
       node.remove();
     },

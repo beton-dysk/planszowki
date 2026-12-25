@@ -218,7 +218,7 @@ test("unexpected and hostile data stays readable text", () => {
 });
 
 test("the page scripts never insert HTML", () => {
-  for (const file of ["app.js", "render.js", "animate.js", ...["assets", "components", "model", "scene", "seats", "view"].map((f) => `table/${f}.js`)]) {
+  for (const file of ["app.js", "render.js", "animate.js", ...["assets", "components", "log", "model", "scene", "seats", "view"].map((f) => `table/${f}.js`)]) {
     assert.doesNotMatch(web(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|cssText/, file);
   }
 });

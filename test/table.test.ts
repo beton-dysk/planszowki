@@ -9,6 +9,7 @@ import { Tables } from "../src/tables.js";
 const web = (file: string): string => readFileSync(new URL(`../../web/${file}`, import.meta.url), "utf8");
 const gems = (): any => JSON.parse(web("present/gems.json"));
 const model = await import(new URL("../../web/table/model.js", import.meta.url).href);
+const log = await import(new URL("../../web/table/log.js", import.meta.url).href);
 
 interface Move {
   type: string;
@@ -101,4 +102,75 @@ test("the server hands out the drawing library itself", async (t) => {
   assert.match(await reply.text(), /export\{/);
   // The scripts of the table ask for it with the build version.
   assert.match(await (await fetch(`${base}/table/scene.js`)).text(), /\.\.\/vendor\/pixi\.js\?v=[\w-]+/);
+});
+
+const name = (seat: number) => `gracz ${seat + 1}`;
+const pigments = /cynober|lazuryt|malachit|ochr|sadz|złot|cinnabar|lapis|soot|gold/i;
+
+/** The log of one move by seat 2, on an opening table. */
+async function logged(table: any, ...events: object[]) {
+  const list = log.entries([{ version: 1, events: events.map((e) => ({ type: "move", seat: 1, ...e })) }], [table]);
+  assert.equal(list.length, 1);
+  const text: string = log.entryText(list[0], name);
+  assert.doesNotMatch(text, pigments);
+  return { text, parts: list[0].parts };
+}
+
+test("the log says that tokens were taken or given back", async () => {
+  const { table } = await opening();
+  const taken = await logged(table, { from: "bank", to: "tokens:1", token: "lapis", count: 2 });
+  assert.equal(taken.text, "Gracz 2 bierze");
+  assert.deepEqual(taken.parts[0].pieces, [{ kind: "token", id: "lapis", count: 2 }]);
+  const discarded = await logged(table, { from: "tokens:1", to: "bank", token: "soot", count: 1 });
+  assert.equal(discarded.text, "Gracz 2 oddaje");
+  assert.equal(discarded.parts[0].kind, "discard");
+});
+
+test("the log shows the bought card and what was paid", async () => {
+  const { table } = await opening();
+  const card = table.rows[0].cards[0];
+  const bought = await logged(
+    table,
+    { from: "tokens:1", to: "bank", token: "ochre", count: 3 },
+    { from: "market:2", to: "cards:1", card: card.id },
+  );
+  assert.equal(bought.text, "Gracz 2 kupuje kartę, płaci");
+  assert.equal(bought.parts[0].pieces[0].card.art, card.art);
+});
+
+test("the log shows a reserved card, but never one from a deck", async () => {
+  const { table } = await opening();
+  const open = await logged(
+    table,
+    { from: "market:0", to: "reserve:1", card: table.rows[2].cards[0].id },
+    { from: "bank", to: "tokens:1", token: "gold", count: 1 },
+  );
+  assert.equal(open.text, "Gracz 2 rezerwuje kartę, bierze");
+  assert.equal(open.parts[0].pieces[0].card.hidden, undefined);
+
+  // Another seat gets no card id; the owner does, and the log still keeps it face down.
+  for (const card of [undefined, 0]) {
+    const blind = await logged(table, { from: "deck:0", to: "reserve:1", card });
+    assert.equal(blind.text, "Gracz 2 rezerwuje zakrytą kartę");
+    const [piece] = blind.parts[0].pieces;
+    assert.deepEqual(Object.keys(piece.card).sort(), ["art", "cost", "hidden"]);
+    assert.equal(piece.card.art, "window-back-1");
+  }
+});
+
+test("the log names the patron and passes over what nobody did", async () => {
+  const { table } = await opening();
+  const patron = table.sides[0].cards[0];
+  const received = await logged(table, { from: "patrons", to: "patrons:1", patron: patron.id }, { seat: undefined, from: "deck:0", to: "market:0", card: 1 });
+  assert.equal(received.text, `Gracz 2 przyjmuje mecenasa: ${patron.title}`);
+  assert.equal(received.parts[0].kind, "patron");
+});
+
+test("a seat that opens the page late still gets every move", async () => {
+  const tables = new Tables();
+  const [seat] = await tables.create("gems", [false, true]);
+  const first = (await tables.view(seat!.token))!;
+  await tables.move(seat!.token, first.version, 0);
+  const late = (await tables.view(seat!.token, -1))!;
+  assert.deepEqual(late.events.map((e) => e.version), Array.from({ length: late.version }, (_, i) => i + 1));
 });

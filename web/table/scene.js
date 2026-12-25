@@ -3,6 +3,7 @@
 import { Application, Container, Graphics, Rectangle } from "../vendor/pixi.js";
 import { createPictures } from "./assets.js";
 import { THEME, button, cardFace, clickable, deck, stack, text, token } from "./components.js";
+import { entryText } from "./log.js";
 import { exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
 import { OPPONENT, opponent, ownArea, playerCard, written } from "./seats.js";
 
@@ -187,29 +188,35 @@ export async function createScene(host, { game, openList }) {
       );
     };
 
-    /** What the last other player did, in pictures. */
+    /** The last action: a few words and the pieces they speak of. */
     const note = (x, y) => {
-      if (!state.note) return;
+      const entry = state.note;
+      if (!entry) return;
       const strip = new Container();
       let at = 0;
-      const words = text(ui, state.note.text, { size: 19, color: THEME.dim, anchor: [0, 0.5] });
-      strip.addChild(words);
-      at = words.width + 14;
-      for (const piece of state.note.pieces) {
-        if (piece.sign) {
-          const sign = text(ui, piece.sign, { size: 22, color: THEME.cream, anchor: [0, 0.5] });
-          add(sign, at, 0, null, strip);
-          at += sign.width + 4;
+      const say = (words) => {
+        const node = text(ui, words, { size: 19, color: THEME.dim, anchor: [0, 0.5] });
+        add(node, at, 0, null, strip);
+        at += node.width + 8;
+      };
+      entry.parts.forEach((part, i) => {
+        say(i ? `, ${part.words}` : `Gracz ${entry.seat + 1} ${part.words}`);
+        for (const piece of part.pieces) {
+          if (piece.kind === "card") {
+            add(cardFace(ui, { ...piece.card, title: undefined }, 26, 36), at, -18, null, strip);
+            at += 34;
+            continue;
+          }
+          for (let n = 0; n < Math.min(piece.count, 8); n++) {
+            add(token(ui, piece.id, 30), at + 15, 0, null, strip);
+            at += 33;
+          }
         }
-        if (piece.kind === "token") {
-          add(token(ui, piece.id, 32), at + 16, 0, null, strip);
-          at += 36;
-        } else {
-          add(cardFace(ui, piece.card, 26, 36), at, -18, null, strip);
-          at += 32;
-        }
-      }
-      add(strip, x - at / 2, y, { kind: "note", zone: "note", label: state.note.text, oy: -18, w: at, h: 36 });
+      });
+      const s = Math.min(1, (W - 24) / at);
+      strip.scale.set(s);
+      const label = entryText(entry, () => `gracz ${entry.seat + 1}`);
+      add(strip, x - (at * s) / 2, y, { kind: "note", zone: "note", label, oy: -18, w: at, h: 36 });
     };
 
     const opponentAt = (player, x, y, s) => {
@@ -604,39 +611,6 @@ export async function createScene(host, { game, openList }) {
     await Promise.all(flights);
   }
 
-  /** "Gracz 2 bierze:" and the pieces, for the latest move of somebody else. */
-  function noteOf(moves, table) {
-    for (const { events } of moves.toReversed()) {
-      const seat = events.find((e) => e.seat !== undefined && e.seat !== table.seat)?.seat;
-      if (seat === undefined) continue;
-      const mine = events.filter((e) => e.seat === seat);
-      const who = `Gracz ${seat + 1}`;
-      const cards = [];
-      const gained = [];
-      const paid = [];
-      const targets = [];
-      for (const e of mine.filter((e) => e.type === "move")) {
-        const symbol = e.token ?? e.good;
-        if (symbol !== undefined) {
-          (parseZone(e.from).index === seat ? paid : gained).push(...Array(Math.min(e.count ?? 1, 8)).fill(symbol));
-          continue;
-        }
-        targets.push(parseZone(e.to).base);
-        for (const id of pieces(e).slice(0, 3)) {
-          const card = id === null ? undefined : (findCard(table, e, id) ?? findCard(state.table, e, id));
-          cards.push({ kind: "card", card: card ? { ...card, glow: false, title: undefined, cost: [] } : { hidden: true, cost: [] } });
-        }
-      }
-      const tokens = (ids, sign) => ids.slice(0, 8).map((id, i) => ({ kind: "token", id, sign: i ? "" : sign }));
-      const shownPieces = [...cards, ...tokens(gained, cards.length ? "+" : ""), ...tokens(paid, "−")];
-      if (!shownPieces.length) return { text: `${who}: ${mine[0].type === "pass" ? "pas" : "ruch"}`, pieces: [] };
-      const to = (name) => targets.some((base) => base.startsWith(name));
-      const verbs = to("card") ? "kupuje" : to("reserve") ? "rezerwuje" : to("patron") ? "przyjmuje" : gained.length ? "bierze" : "oddaje";
-      return { text: `${who} ${verbs}:`, pieces: shownPieces };
-    }
-    return null;
-  }
-
   const observer = new ResizeObserver(() => redraw());
   observer.observe(host);
 
@@ -684,19 +658,19 @@ export async function createScene(host, { game, openList }) {
       after.root.destroy({ children: true });
     },
 
-    /** Draws `table`; `moves` are the ones it has not shown yet. */
-    async show(table, info, moves = []) {
+    /** Draws `table`; `moves` are the ones it has not shown yet, `last` the newest log entry. */
+    async show(table, info, moves = [], last = null) {
       await pictures.prepare(table);
       if (gone) return;
       const stale = state.info?.version !== info.version;
       state.info = info;
       state.busy = false;
+      state.note = last;
       if (stale) {
         state.popover = null;
         state.selection = { zone: null, ids: [] };
       }
       if (moves.length) {
-        state.note = noteOf(moves, table) ?? state.note;
         state.latest = moves.at(-1).events.flatMap((e) =>
           e.type === "move"
             ? pieces(e).map((id) => ({ zone: e.to, id: e.token ?? e.good ?? id, card: findCard(table, e, id) }))

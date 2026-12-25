@@ -123,3 +123,34 @@ summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
 .drawer-body a { color: inherit; }
 .drawer-body h2 { font-size: 1.2rem; margin: 0.5rem 0; }
 .drawer-body h3 { font-size: 1rem; margin: 0.75rem 0 0.25rem; }
+
+/* The log of the canvas table, folded away on the left. */
+.history { position: absolute; top: 0.4rem; left: 0.4rem; z-index: 20; }
+.history summary {
+  display: inline-block; min-height: 2.25rem; line-height: 2.25rem; padding: 0 0.8rem; list-style: none; border-radius: 2rem;
+  border: 1px solid #e8c14a88; background: #1b1725cc; font-size: 0.9rem;
+}
+.history summary::-webkit-details-marker { display: none; }
+.history .drawer-body { width: min(22rem, calc(100vw - 0.8rem)); }
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0.3rem 0; border-bottom: 1px solid #ffffff1a; }
+.history-list li > span, .announce-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; }
+.history-token { width: 1.5rem; height: 1.5rem; }
+.history-card {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 2rem; height: 2.8rem; overflow: hidden; border-radius: 0.2rem; border: 1px solid #b9a9d088; background: #2a2436;
+}
+.history-card img { width: 100%; height: 100%; object-fit: cover; }
+.history-card b { position: absolute; top: 0; left: 0.15rem; font-size: 0.8rem; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.announce {
+  position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); z-index: 25;
+  display: flex; flex-direction: column; align-items: center; gap: 0.5rem; width: max-content; max-width: calc(100vw - 1.5rem);
+  padding: 1rem 1.5rem; border-radius: 1rem; border: 2px solid #e8c14a; background: #14121af2; color: #e8c14a;
+  font-size: 1.2rem; font-weight: 700; box-shadow: 0 0 2rem #e8c14a66; cursor: pointer;
+}
+.announce[hidden] { display: none; }
+.announce .history-card { width: 4rem; height: 5.6rem; margin-right: 0.5rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .announce { animation: announce 0.4s ease-out; }
+}
+@keyframes announce { from { opacity: 0; transform: translate(-50%, -50%) scale(0.7); } }
