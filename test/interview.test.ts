@@ -97,6 +97,21 @@ test("a round never has more than 5 questions", async () => {
   assert.deepEqual(step.questions.map((q) => q.field), ["summary", "players", "components", "setup", "turn"]);
 });
 
+test("an empty list does not block a later accepted default", async () => {
+  const model = scripted(
+    { fields: { components: { value: [], source: "user" } } },
+    { questions: [question("components")] },
+    { fields: { components: { value: [{ name: "karty" }], source: "assumed" } }, questions: [question("summary")] },
+  );
+  const asked = expectKind(await startInterview(model.provider, "Gra."), "questions");
+  assert.equal(asked.card.fields.components.source, "empty");
+  const next = expectKind(
+    await nextStep(model.provider, asked.card, [{ question: asked.questions[0]!, answer: "" }]),
+    "questions",
+  );
+  assert.deepEqual(next.card.fields.components.value, [{ name: "karty" }]);
+});
+
 test("an invalid reply is retried once", async () => {
   const bad = { questions: [{ ...question("end"), default: "c" }] };
   const card = gems();

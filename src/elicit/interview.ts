@@ -62,11 +62,21 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
-/** A model reply as Answers; throws with the problems if it does not fit. */
+/**
+ * A model reply as Answers; throws with the problems if it does not fit. An empty list
+ * where the checklist wants items is dropped: stored as the user's value, it would
+ * outrank a later accepted default and the same question would come back forever.
+ */
 function checked(value: { fields?: unknown; scenarios?: unknown }): Answers {
   const errors = validateAnswers(value);
   if (errors.length) throw new Error(errors.slice(0, 10).join("; "));
-  return value as Answers;
+  const answers = structuredClone(value) as Answers;
+  for (const rule of loadChecklist()) {
+    if (rule.check !== "minItems") continue;
+    const list = answers.fields?.[rule.field]?.value;
+    if (Array.isArray(list) && !list.length) delete answers.fields![rule.field];
+  }
+  return answers;
 }
 
 /** Gaps that questions can fill; scenarios have their own step. */
