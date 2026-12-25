@@ -1,0 +1,67 @@
+# Presentation files
+
+A game's rules work with ids (`cinnabar`, card `17`). How the table looks is described
+separately, in `web/present/<game id>.json`. The seat page draws the seat view with it
+(`web/render.js`). A game without a file, and every part of a view that the file does not
+cover, is shown as a readable nested list.
+
+The schema is `src/present/schema.ts`. The server answers 404 for a file that does not pass
+it (the reason is logged), and the page then uses the list. Unknown fields are errors.
+
+## Safety
+
+The file and the view may be written by a model, so:
+
+- texts are plain words (1 to 60 characters, no `<`, `>` or control characters) and are only
+  ever placed in text nodes and accessibility labels;
+- colours are `#rrggbb`;
+- icons are ids of the built-in SVG shapes: `circle`, `square`, `diamond`, `triangle`,
+  `hexagon`, `star`, `drop`, `flame`, `leaf`, `crown`, `coin`;
+- keys are identifiers (letters, digits, `_`, `-`; not `__proto__` and the like);
+- there is no way to give HTML, CSS, SVG paths or URLs.
+
+## Top level
+
+| Field | Meaning |
+|---|---|
+| `version` | `1` |
+| `game` | game id |
+| `symbols` | id → `{ name, color, icon }`; names resources in tokens, costs and card accents |
+| `cards` | card style name → which keys of a card object show what |
+| `labels` | optional, view key → Polish name, for the list of uncovered parts |
+| `hide` | optional, view keys that are not shown |
+| `zones` | the table, top to bottom |
+
+## Card styles
+
+`id` (required) is the key holding the card's id. A card whose id is `null` is face down.
+Optional keys: `title` (text), `accent` (a symbol id: icon and border colour), `points`
+(number), `cost` (object: symbol id → amount), `level` (`{ key, name, base? }`, shown as
+"name value+base").
+
+## Zones
+
+Every zone has `type`, `key` (where its data is in the view) and `title`.
+
+| `type` | Data | Extra fields |
+|---|---|---|
+| `value` | anything small, e.g. a score | |
+| `tokens` | object: symbol id → count | `hideZero?`, `click?` |
+| `cards` | list of card objects | `card`, `click?` |
+| `rows` | list of lists of card objects | `card`, `rowTitle`, `click?`, `counts?` (view key with one deck size per row), `deckClick?` |
+| `piles` | list or object of counts | `click?` |
+| `players` | list with one object per seat | `parts` (zones of the types above, keys relative to the player), `hide?` |
+
+Data that does not have the expected shape is shown as a list. A missing key shows nothing.
+
+## Clicks
+
+`click: { "fields": ["color", "colors"] }` connects an item to the legal moves in which one
+of these fields equals the item's id or is a list containing it. The id is the symbol id for
+tokens, the card's `id` for cards, the symbol id (object) or index (list) for piles, and the
+row index for `deckClick`. Items with a matching move are highlighted. A click plays the
+move when exactly one matches, and otherwise offers the matching moves. In a `players` zone
+only the seat's own panel is clickable.
+
+All legal moves are also buttons in a list, which starts folded only when every move can be
+made on the table.
