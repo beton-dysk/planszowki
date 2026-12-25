@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "game": "gems",
+  "symbols": {
+    "cinnabar": { "name": "cynober", "color": "#d9432f", "icon": "flame", "art": "token-cinnabar" },
+    "lapis": { "name": "lazuryt", "color": "#2f6fd9", "icon": "drop", "art": "token-lapis" },
+    "malachite": { "name": "malachit", "color": "#1f9d6a", "icon": "leaf", "art": "token-malachite" },
+    "ochre": { "name": "ochra", "color": "#d08a1e", "icon": "triangle", "art": "token-ochre" },
+    "soot": { "name": "sadza", "color": "#6b6b78", "icon": "square", "art": "token-soot" },
+    "gold": { "name": "płynne złoto", "color": "#e8c400", "icon": "coin", "art": "token-gold" }
+  },
+  "cards": {
+    "window": {
+      "id": "id",
+      "accent": "bonus",
+      "points": "points",
+      "cost": "cost",
+      "level": { "key": "tier", "name": "poziom", "base": 1 },
+      "art": "window"
+    },
+    "patron": { "id": "id", "title": "name", "points": "points", "cost": "need", "art": "patron" }
+  },
+  "hide": ["names", "result"],
+  "zones": [
+    { "type": "tokens", "key": "bank", "title": "Bank pigmentów", "click": { "fields": ["color", "colors"] } },
+    {
+      "type": "rows",
+      "key": "market",
+      "title": "Witraże",
+      "card": "window",
+      "rowTitle": "Poziom",
+      "click": { "fields": ["card"] },
+      "counts": "deckSizes",
+      "deckClick": { "fields": ["tier"] }
+    },
+    { "type": "cards", "key": "patrons", "title": "Mecenasi", "card": "patron", "click": { "fields": ["patron"] } },
+    {
+      "type": "players",
+      "key": "players",
+      "title": "Gracze",
+      "parts": [
+        { "type": "value", "key": "score", "title": "Punkty" },
+        { "type": "tokens", "key": "tokens", "title": "Pigmenty", "hideZero": true, "click": { "fields": ["token"] } },
+        { "type": "cards", "key": "reserved", "title": "Rezerwa", "card": "window", "click": { "fields": ["card"] } },
+        { "type": "cards", "key": "cards", "title": "Kupione witraże", "card": "window" },
+        { "type": "cards", "key": "patrons", "title": "Mecenasi", "card": "patron" }
+      ]
+    }
+  ]
+}

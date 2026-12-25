@@ -83,6 +83,7 @@ test("every generation endpoint rejects a missing or wrong password", async (t) 
     ["GET", `/api/generated/${UNKNOWN}`],
     ["DELETE", `/api/generated/${UNKNOWN}`],
     ["POST", `/api/generated/${UNKNOWN}/publish`],
+    ["POST", `/api/generated/${UNKNOWN}/presentation`],
     ["GET", "/api/generated/unknown/route/here"],
   ];
   for (const [method, path] of routes) {
@@ -94,6 +95,7 @@ test("every generation endpoint rejects a missing or wrong password", async (t) 
 });
 
 test("generate, publish and play a game to the end", async (t) => {
+  t.mock.method(console, "error", () => {});
   const { call, finished, dir } = await start(t);
   const design = finishedDesign(dir);
   const builtIn = (await call("GET", "/api/games")).body.length;
@@ -110,7 +112,8 @@ test("generate, publish and play a game to the end", async (t) => {
   assert.equal(game.source, example);
   assert.equal(game.tests[0].id, "deal");
   assert.equal(game.report.bot.games, 2);
-  assert.equal(game.tokens.calls, 2);
+  // The last two calls ask for a presentation; there is no reply left for them.
+  assert.equal(game.tokens.calls, 3);
   assert.ok(game.progress.some((p: any) => p.stage === "bot" && p.status === "ok"));
   assert.equal((await call("GET", "/api/games")).body.length, builtIn, "not listed before publishing");
 
@@ -132,6 +135,44 @@ test("generate, publish and play a game to the end", async (t) => {
   assert.equal((await call("GET", "/api/generated")).body.games[0].published, true);
   assert.equal((await call("DELETE", `/api/generated/${id}`)).status, 200);
   assert.equal((await call("GET", "/api/games")).body.length, builtIn);
+});
+
+test("a published game uses its presentation, and it can be made anew", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const layout = (title: string) =>
+    JSON.stringify({ symbols: {}, cards: {}, zones: [{ type: "value", key: "hand", title }] });
+  const replies = [...REPLIES, layout("Ręka"), layout("Karty"), "{}", "{}"];
+  const { call, finished, dir } = await start(t, dataDir(), (log) => fakeProvider(() => replies.shift()!, log));
+  const { id } = (await call("POST", "/api/generated", { design: finishedDesign(dir) })).body;
+  const game = await finished(id);
+  assert.equal(game.presentation.game, `g-${id}`);
+  assert.equal(game.presentationError, null);
+
+  const file = `/present/g-${id}.json`;
+  assert.equal((await call("GET", file, undefined, null)).status, 404, "not before publishing");
+  await call("POST", `/api/generated/${id}/publish`);
+  assert.deepEqual((await call("GET", file, undefined, null)).body, game.presentation);
+
+  const restyle = async () => {
+    const started = await call("POST", `/api/generated/${id}/presentation`, {});
+    assert.equal(started.status, 202);
+    assert.equal(started.body.presenting, true);
+    for (let i = 0; i < 1200; i++) {
+      const { body } = await call("GET", `/api/generated/${id}`);
+      if (!body.presenting) return body;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error("the presentation did not end");
+  };
+  const changed = await restyle();
+  assert.equal(changed.presentation.zones[0].title, "Karty");
+  assert.equal(changed.published, true);
+  assert.equal(changed.tokens.calls, 4);
+
+  const failed = await restyle();
+  assert.match(failed.presentationError, /wyglądu/);
+  assert.equal(failed.presentation.zones[0].title, "Karty", "the old one stays");
+  assert.equal(failed.tokens.calls, 6);
 });
 
 test("only a finished design can be generated", async (t) => {

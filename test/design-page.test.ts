@@ -234,7 +234,8 @@ test("the page generates a game: failure, retry, progress, tokens and a link to 
   assert.match(main.textContent, /Losowe partie: ✓ gotowe/);
   assert.match(main.textContent, /Partie próbne: ✓ gotowe/);
   assert.match(main.textContent, /Razem tokenów: \d+/);
-  assert.match(main.textContent, /Wywołania modelu: 2\./);
+  // The third call asks for a presentation; there is no reply left for it.
+  assert.match(main.textContent, /Wywołania modelu: 3\./);
 
   await click("Opublikuj i zagraj z botami");
   const link = await until(byText("a", "Otwórz stół i graj →"));

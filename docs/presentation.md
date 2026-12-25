@@ -1,0 +1,108 @@
+# Presentation files
+
+A game's rules work with ids (`cinnabar`, card `17`). How the table looks is described
+separately, in `web/present/<game id>.json`. The seat page draws the seat view with it
+(`web/render.js`). A game without a file, and every part of a view that the file does not
+cover, is shown as a readable nested list.
+
+The schema is `src/present/schema.ts`. The server answers 404 for a file that does not pass
+it (the reason is logged), and the page then uses the list. Unknown fields are errors.
+
+## Generated games
+
+A generated game has no file: after it passes the gates, the model is asked for its
+presentation (`prompts/presentation.md`, `src/generate/present.ts`). The reply must pass the
+schema and fit seat views sampled from the sandbox (every zone key exists, with the shape its
+type needs). A rejected reply is asked for once more; after that the game keeps the generic
+view. It is stored with the game and served as `/present/g-<id>.json` once published.
+
+`POST /api/generated/<id>/presentation` (generation password, body `{}` or
+`{"provider": "..."}`) makes a new one for a passed game. It answers 202; read the game until
+`presenting` is false. `presentationError` says when it failed; the old presentation stays.
+
+## Safety
+
+The file and the view may be written by a model, so:
+
+- texts are plain words (1 to 60 characters, no `<`, `>` or control characters) and are only
+  ever placed in text nodes and accessibility labels;
+- colours are `#rrggbb`;
+- icons are ids of the built-in SVG shapes: `circle`, `square`, `diamond`, `triangle`,
+  `hexagon`, `star`, `drop`, `flame`, `leaf`, `crown`, `coin`;
+- keys are identifiers (letters, digits, `_`, `-`; not `__proto__` and the like);
+- art names are keys too: they only select an SVG file in `web/assets/<game id>/`;
+- there is no way to give HTML, CSS, SVG paths or URLs.
+
+## Top level
+
+| Field | Meaning |
+|---|---|
+| `version` | `1` |
+| `game` | game id |
+| `symbols` | id → `{ name, color, icon, art? }`; names resources in tokens, costs and card accents. `art` is a token picture, used in `tokens` zones instead of the icon |
+| `cards` | card style name → which keys of a card object show what |
+| `labels` | optional, view key → Polish name, for the list of uncovered parts |
+| `hide` | optional, view keys that are not shown |
+| `zones` | the table, top to bottom |
+
+## Card styles
+
+`id` (required) is the key holding the card's id. A card whose id is `null` is face down.
+Optional keys: `title` (text), `accent` (a symbol id: icon and border colour), `points`
+(number), `cost` (object: symbol id → amount), `level` (`{ key, name, base? }`, shown as
+"name value+base"), `art` (picture name, below).
+
+## Art
+
+Pictures are static files in `web/assets/<game id>/`. They are optional: without `art` the
+page draws plain boxes and icons. Numbers and names are never part of a picture, they are
+HTML text over it.
+
+| File | Used for |
+|---|---|
+| `<symbol art>.svg` | a token of that symbol |
+| `<card art>[-<accent>][-<level>].svg` | a card face; `accent` and `level` only when the card style has them |
+| `<card art>-back-<level>.svg` | a face-down card or deck of that level |
+
+A card whose accent or level is unknown gets no picture. Generated games have no picture
+files, so `art` is removed from generated presentations.
+
+## Penpot source
+
+The gems art (Cech Witrażystów) is designed in Penpot, team `Claude`, project `planszowki`:
+[Cech Witrażystów](https://penpot.osabosa.pl/?screen=workspace&team-id=0c43d87a-722c-8144-8009-2626a8278054&file-id=0c43d87a-722c-8144-8009-269e3526eca4&page-id=0c43d87a-722c-8144-8009-269e3527254f).
+
+- Components: `Window card` (variants `Colour` × `Tier`), `Card back` (`Tier`), `Pigment token`
+  (`Pigment`), `Patron card`, `Cost chip`. The `art` layer of each card and token is what
+  is exported; the text and chips above it show how the page overlays its own.
+- Library colours `Pigment/*` and `Surface/*`, typographies `Punkty`, `Tytuł`, `Koszt`, and
+  token sets `pigment`, `surface`, `core` under the theme `Cech Witrażystów / Witraż`.
+- Export: the `art` layer as SVG, reduced to one background `rect` and `path` elements (no
+  scripts, styles, fonts or references); `test/present.test.ts` checks this and the size.
+
+## Zones
+
+Every zone has `type`, `key` (where its data is in the view) and `title`.
+
+| `type` | Data | Extra fields |
+|---|---|---|
+| `value` | anything small, e.g. a score | |
+| `tokens` | object: symbol id → count | `hideZero?`, `click?` |
+| `cards` | list of card objects | `card`, `click?` |
+| `rows` | list of lists of card objects | `card`, `rowTitle`, `click?`, `counts?` (view key with one deck size per row), `deckClick?` |
+| `piles` | list or object of counts | `click?` |
+| `players` | list with one object per seat | `parts` (zones of the types above, keys relative to the player), `hide?` |
+
+Data that does not have the expected shape is shown as a list. A missing key shows nothing.
+
+## Clicks
+
+`click: { "fields": ["color", "colors"] }` connects an item to the legal moves in which one
+of these fields equals the item's id or is a list containing it. The id is the symbol id for
+tokens, the card's `id` for cards, the symbol id (object) or index (list) for piles, and the
+row index for `deckClick`. Items with a matching move are highlighted. A click plays the
+move when exactly one matches, and otherwise offers the matching moves. In a `players` zone
+only the seat's own panel is clickable.
+
+All legal moves are also buttons in a list, which starts folded only when every move can be
+made on the table.

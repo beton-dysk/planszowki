@@ -1,0 +1,77 @@
+/* Phone first: everything has to fit 360px without horizontal scrolling. */
+:root { color-scheme: light dark; }
+body { font: 1rem/1.4 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 0.75rem; overflow-wrap: anywhere; }
+button, select { font: inherit; min-height: 2.75rem; padding: 0.4rem 0.75rem; }
+.options button { display: block; width: 100%; margin: 0.4rem 0; text-align: left; }
+section { border: 1px solid; border-radius: 0.5rem; padding: 0 0.75rem 0.75rem; margin: 0.75rem 0; }
+label { display: block; margin: 0.4rem 0; }
+ul { padding-left: 1.1rem; margin: 0.2rem 0; }
+summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
+#error { color: #c00; }
+
+.table section { padding: 0 0.4rem 0.4rem; }
+.table h3 { font-size: 1rem; margin: 0.5rem 0; }
+.table h4 { font-size: 0.85rem; margin: 0.4rem 0 0.2rem; }
+.player.mine { border-width: 3px; }
+.table .player section { border: 0; padding: 0; margin: 0.3rem 0; }
+.table .player section h3 { font-size: 0.85rem; margin: 0.2rem 0; }
+.value { margin: 0.3rem 0; }
+.muted { opacity: 0.6; }
+.icon { width: 1.1em; height: 1.1em; flex: none; stroke: currentColor; stroke-width: 1; }
+
+.tokens, .cards { display: grid; gap: 0.25rem; }
+.tokens { grid-template-columns: repeat(auto-fill, minmax(3rem, 1fr)); }
+.cards { grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr)); }
+
+/* Cards with names need wider columns. */
+.cards:has(.card-title) { grid-template-columns: repeat(auto-fill, minmax(5.8rem, 1fr)); }
+
+.token, .card {
+  box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0.15rem;
+  padding: 0.25rem 0.15rem; margin: 0; border: 1px solid #8888; border-radius: 0.4rem;
+  font: inherit; line-height: 1.2; color: inherit; background: transparent; text-align: center;
+}
+.token .icon { width: 1.8rem; height: 1.8rem; }
+.token small, .card small { font-size: 0.65rem; }
+.token.none { opacity: 0.45; }
+.card { min-height: 5.5rem; border-top: 0.35rem solid var(--accent, #8888); }
+.card.back { justify-content: center; border-style: dashed; }
+.card-head { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 0 0.15rem; box-sizing: border-box; }
+.card-head .icon { width: 1.4rem; height: 1.4rem; }
+.card-title { font-size: 0.65rem; }
+.cost { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.1rem 0.3rem; margin-top: auto; }
+.chip { display: inline-flex; align-items: center; gap: 0.1rem; font-size: 0.85rem; }
+
+.log { list-style: none; padding: 0; }
+.log li { margin: 0.2rem 0; font-size: 0.9rem; opacity: 0.7; }
+.log li:last-child { opacity: 1; font-weight: 600; }
+/* Where the last move ended up; a shadow, so that it shows next to the outline of a playable item. */
+.latest { box-shadow: 0 0 0 3px #e8a200, 0 0 0.6rem #e8a200; border-radius: 0.4rem; }
+.ghost {
+  position: fixed; top: 0; left: 0; z-index: 10; margin: 0; pointer-events: none; background: Canvas; color: CanvasText;
+  min-width: 2.5rem; box-shadow: 0 0.25rem 0.75rem #0008;
+}
+
+.token-art { width: 2.4rem; height: 2.4rem; }
+/* Illustrated cards are dark in both colour schemes; the text on them stays real text. */
+.card.art-card {
+  position: relative; isolation: isolate; aspect-ratio: 5 / 7; min-height: 0; overflow: hidden;
+  border: 0; background: #1c1a22; color: #efe3c6; text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+.card > .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; }
+/* The flying copy of a card (animate.js) has to stay out of the page flow. */
+.card.art-card.ghost { position: fixed; }
+/* Two amounts per row even on the narrowest card, so that the picture stays visible. */
+.art-card .cost { align-self: stretch; gap: 0 0.1rem; background: #14121ad9; border-radius: 0.3rem; }
+.art-card .chip { font-size: 0.8rem; gap: 0; }
+.art-card .chip .icon { width: 0.9rem; height: 0.9rem; }
+/* A named card shows the name and the cost together, low on the picture. */
+.art-card .card-title { margin-top: auto; }
+.art-card .card-title + .cost { margin-top: 0; }
+
+.playable { cursor: pointer; outline: 2px solid Highlight; outline-offset: -1px; }
+.picker {
+  position: fixed; left: 0; right: 0; bottom: 0; max-width: 40rem; max-height: 60vh; overflow-y: auto; margin: 0 auto;
+  padding: 0 0.75rem 0.5rem; background: Canvas; color: CanvasText; border-top: 2px solid; box-shadow: 0 -0.25rem 1rem #0006;
+}
+.picker button.cancel { text-align: center; }

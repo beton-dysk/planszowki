@@ -4,6 +4,7 @@ import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DesignApi, MAX_DESIGN_BODY_BYTES } from "./design-api.js";
 import { GenerateApi } from "./generate-api.js";
+import { checkPresentation } from "./present/schema.js";
 import { TableError, Tables } from "./tables.js";
 
 // Resolved from the compiled file (dist/src/server.js).
@@ -103,6 +104,18 @@ async function readStatic(root: string, path: string): Promise<{ file: string; b
   }
 }
 
+/** A presentation file reaches the page only when it passes the schema. */
+function validPresentation({ file, body }: { file: string; body: Buffer }): boolean {
+  let errors: string[];
+  try {
+    errors = checkPresentation(JSON.parse(body.toString("utf8")));
+  } catch {
+    errors = ["not JSON"];
+  }
+  if (errors.length) console.error(`${file}: ${errors.join("; ")}`);
+  return !errors.length;
+}
+
 export function createApp(
   webDir: string = DEFAULT_WEB_DIR,
   tables?: Tables,
@@ -138,8 +151,16 @@ export function createApp(
     if (path === "/health") {
       return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ status: "ok" }));
     }
+    // Generated games keep their presentation with the game, not in the web directory.
+    const generated = /^\/present\/(g-[0-9a-f-]+)\.json$/.exec(path)?.[1];
+    if (generated) {
+      const presentation = generator.games.presentation(generated);
+      return presentation ? sendJson(res, 200, presentation) : sendJson(res, 404, { error: "Nie znaleziono" });
+    }
     const found = await readStatic(webDir, path);
-    if (!found) return sendText(res, 404, "Nie znaleziono");
+    if (!found || (found.file.includes(`${sep}present${sep}`) && !validPresentation(found))) {
+      return sendText(res, 404, "Nie znaleziono");
+    }
     send(res, 200, CONTENT_TYPES[extname(found.file)] ?? "application/octet-stream", found.body);
   });
 }

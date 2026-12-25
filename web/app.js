@@ -1,25 +1,15 @@
 // The lobby at "/" and one seat at "/#s=<secret>". Game data only goes in through textContent.
-const POLL_MS = 2000;
+import { mark, replay } from "./animate.js";
+import { el, optionLabel, renderTable, tree } from "./render.js";
 
-/** Polish names of the fields that game views use; other keys are shown as they are. */
-const WORDS = {
-  accepted: "przyjęli", bank: "bank", bonus: "zniżka", cards: "karty", cost: "koszt", deckSizes: "talie",
-  give: "oddaje", goods: "towary", hand: "twoja ręka", hands: "ręce", known: "wiadomo o graczach",
-  market: "rynek", names: "nazwy", need: "wymaga", offer: "oferta", patrons: "mecenasi", pick: "twój wybór",
-  picked: "wybrali", players: "gracze", points: "punkty", reserved: "rezerwa", score: "wynik",
-  seen: "widziane ręce", taken: "zebrane", tier: "poziom", tokens: "żetony", want: "chce",
-};
+const POLL_MS = 2000;
+/** Sentences the log keeps. */
+const LOG_LINES = 8;
 
 const main = document.getElementById("main");
 const errorBox = document.getElementById("error");
 /** Grows on every navigation, so that late replies and old polls are dropped. */
 let page = 0;
-
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
 
 async function api(path, { token, body } = {}) {
   const headers = {};
@@ -91,22 +81,11 @@ function gameCard(game) {
   );
 }
 
-/** A plain tree of any JSON value. */
-function tree(value) {
-  if (value === null) return "—";
-  if (typeof value === "boolean") return value ? "tak" : "nie";
-  if (typeof value !== "object") return String(value);
-  const entries = Object.entries(value);
-  if (!entries.length) return "—";
-  if (Array.isArray(value)) {
-    if (value.every((v) => v === null || typeof v !== "object")) return value.map(tree).join(", ");
-    return el("ol", {}, ...value.map((v) => el("li", {}, tree(v))));
-  }
-  return el("ul", {}, ...entries.map(([key, v]) => el("li", {}, `${WORDS[key] ?? key}: `, tree(v))));
-}
+const playerName = ({ seat, bots }) => (s) => `gracz ${s + 1}${s === seat ? " (ty)" : bots[s] ? " (bot)" : ""}`;
 
-function status({ seat, toMove, result, bots }) {
-  const name = (s) => `gracz ${s + 1}${s === seat ? " (ty)" : bots[s] ? " (bot)" : ""}`;
+function status(data) {
+  const { seat, toMove, result } = data;
+  const name = playerName(data);
   if (result) {
     const winners = result.winners.length ? `Wygrywa: ${result.winners.map(name).join(", ")}.` : "Nikt nie wygrał.";
     const scores = result.scores ? ` Punkty: ${result.scores.map((n, s) => `${name(s)} – ${n}`).join(", ")}.` : "";
@@ -115,31 +94,120 @@ function status({ seat, toMove, result, bots }) {
   return toMove === seat ? "Twój ruch." : `Czekamy na ruch: ${name(toMove)}.`;
 }
 
+/** The presentation file of a game, null when it has none, undefined when it could not be read now. */
+async function presentationOf(id) {
+  try {
+    const res = await fetch(`/present/${encodeURIComponent(id)}.json`);
+    if (res.ok) return await res.json();
+    return res.status === 404 ? null : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function table(current, token) {
   let version;
+  let presentation;
+  // One log for the whole visit, so that screen readers only announce the new lines.
+  const lines = el("ul", { className: "log" });
+  lines.setAttribute("aria-live", "polite");
+  const logBox = el("section", { hidden: true }, el("h3", {}, "Co się działo"), lines);
+  const log = (sentence) => {
+    lines.append(el("li", {}, sentence));
+    while (lines.children.length > LOG_LINES) lines.firstChild.remove();
+    logBox.hidden = false;
+  };
+
+  // Redraws wait for each other: one may still be replaying the moves before the next.
+  let queue = Promise.resolve();
   const show = (data) => {
+    const run = queue.then(() => draw(data));
+    queue = run.catch(() => undefined);
+    return run;
+  };
+
+  const draw = async (data) => {
+    presentation ??= presentationOf(data.game.id);
+    const style = await presentation;
+    if (style === undefined) presentation = undefined; // the next redraw tries again
     if (current !== page || (version !== undefined && data.version < version)) return;
+    // A poll and a move may both bring the same events.
+    const fresh = version === undefined ? [] : data.events.filter((e) => e.version > version);
     version = data.version;
-    const buttons = data.options.map((option, index) => {
-      const button = el("button", { type: "button" }, option?.label ?? JSON.stringify(option));
-      button.addEventListener("click", async () => {
-        for (const b of buttons) b.disabled = true;
-        errorBox.textContent = "";
-        try {
-          show(await api("/api/seat/move", { token, body: { version: data.version, index } }));
-        } catch (error) {
-          fail(error);
-          version = undefined; // the next poll redraws everything
-        }
-      });
+    let busy = false;
+    const play = async (index) => {
+      if (busy) return;
+      busy = true;
+      for (const b of main.querySelectorAll("button")) b.disabled = true;
+      errorBox.textContent = "";
+      try {
+        await show(await api("/api/seat/move", { token, body: { version: data.version, index } }));
+      } catch (error) {
+        fail(error);
+        version = undefined; // the next poll redraws everything
+      }
+    };
+    const moveButton = (index) => {
+      const button = el("button", { type: "button" }, optionLabel(data.options[index], index));
+      button.addEventListener("click", () => play(index));
       return button;
-    });
+    };
+    // Offers the choice when a click may mean several moves.
+    const picker = el("div", { className: "picker options", hidden: true });
+    const pick = (indexes) => {
+      if (indexes.length === 1) return play(indexes[0]);
+      const cancel = el("button", { type: "button", className: "cancel" }, "Anuluj");
+      cancel.addEventListener("click", () => (picker.hidden = true));
+      picker.replaceChildren(el("p", {}, "Wybierz ruch:"), ...indexes.map(moveButton), cancel);
+      picker.hidden = false;
+    };
+    let drawn = null;
+    if (style) {
+      try {
+        drawn = renderTable(style, data.view, { seat: data.seat, bots: data.bots, options: data.options, pick });
+      } catch (error) {
+        console.error(error); // the list below still shows the game
+      }
+    }
+    const moves = el("div", { className: "options" }, ...data.options.map((_, index) => moveButton(index)));
+    // The list starts folded only when every move can be made on the table itself.
+    const allMoves =
+      drawn && data.options.length
+        ? el(
+            "details",
+            { open: drawn.reached.size < data.options.length },
+            el("summary", {}, `Wszystkie ruchy (${data.options.length})`),
+            moves,
+          )
+        : moves;
+    if (fresh.length) {
+      // The old table stays, locked, while the moves play on it.
+      for (const b of main.querySelectorAll("button")) b.disabled = true;
+      const old = main.querySelector(".picker");
+      if (old) old.hidden = true;
+      // A long move list would push the table, and the flights, off a phone screen.
+      const list = main.querySelector("details");
+      if (list) list.open = false;
+      if (!logBox.isConnected) main.querySelector("h2")?.after(logBox);
+      await replay(fresh, {
+        stage: main,
+        next: drawn?.node,
+        symbols: style?.symbols,
+        name: playerName(data),
+        log,
+        alive: () => current === page,
+      });
+      if (current !== page) return;
+      if (drawn) mark(drawn.node, fresh.at(-1).events);
+    }
     main.replaceChildren(
       el("h2", {}, data.game.title),
       el("p", {}, `Jesteś: gracz ${data.seat + 1}.`),
       el("p", {}, el("strong", {}, status(data))),
-      el("div", { className: "options" }, ...buttons),
-      el("section", {}, el("h3", {}, "Co widzisz"), tree(data.view)),
+      logBox,
+      allMoves,
+      drawn?.node ?? el("section", {}, el("h3", {}, "Co widzisz"), tree(data.view)),
+      picker,
     );
   };
 
@@ -147,7 +215,7 @@ async function table(current, token) {
     if (current !== page) return;
     try {
       const data = await api(`/api/seat${version === undefined ? "" : `?since=${version}`}`, { token });
-      if (data) show(data);
+      if (data) await show(data);
     } catch (error) {
       if (current !== page) return;
       fail(error);
