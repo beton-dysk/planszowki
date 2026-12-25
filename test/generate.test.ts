@@ -111,6 +111,28 @@ test("a type error is located by its line", async () => {
   assert.equal(splice(wrong, snippet!, snippet!.code), wrong);
 });
 
+test("a function named by the rules object is found behind comments and blank lines", async () => {
+  const source = `const other = 1;
+
+// What a seat sees.
+function view() {
+  return other;
+}
+
+export const rules = { view };
+`;
+  const { snippet } = await locate(source, ["view"]);
+  assert.match(snippet!.code, /^function view\(\)/);
+});
+
+test("a test that does not compile is repaired without touching the rules", async () => {
+  const unbuildable = JSON.stringify({ tests: [{ id: "deal", source: `import fs from "node:fs";` }] });
+  const model = scripted(rules(example), unbuildable, JSON.stringify({ test: scenarioTest(3) }));
+  const result = await generateGame(model.provider, card, options);
+  assert.ok(result.ok, JSON.stringify(!result.ok && result.failure));
+  assert.equal(model.calls[2]!.input.code, undefined);
+});
+
 test("the example in the prompt passes the gates", async () => {
   const blocks = [...read("prompts/generate.md").matchAll(/```ts\n([\s\S]*?)\n```/g)];
   const source = blocks.at(-1)![1]!;

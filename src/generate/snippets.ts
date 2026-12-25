@@ -52,7 +52,7 @@ function find(file: SourceFile, target: Target): Unit | null {
   const declared = (name: string | undefined) => {
     const i = declarations.findIndex((d) => d.name?.text === name);
     if (i < 0) return undefined;
-    return statements.find((s) => s.getStart(file) <= declarations[i]!.pos + 1 && s.end >= declarations[i]!.end);
+    return statements.find((s) => s.pos <= declarations[i]!.pos && s.end >= declarations[i]!.end);
   };
   const rules = objectOf(declarations.find((d) => d.name?.text === "rules"));
 

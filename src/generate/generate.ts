@@ -137,6 +137,8 @@ const fromGate = (stage: Failure["stage"], found: GateFailure, scenario: string 
 
 /** Where a repair should look, best guess first. */
 function targets(failure: Failure): Target[] {
+  // A test that does not compile: its line numbers say nothing about the rules.
+  if (failure.gate === "bundle" && failure.scenario) return [];
   if (failure.stage === "types" || failure.gate === "bundle") {
     const line = /(?:^|: )line (\d+):/.exec(failure.message)?.[1];
     return line ? [Number(line)] : [];
