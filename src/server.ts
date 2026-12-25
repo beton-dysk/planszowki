@@ -1,4 +1,5 @@
-import { readFile, realpath } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,12 +35,49 @@ function send(res: ServerResponse, status: number, type: string, body: string | 
 }
 
 function sendText(res: ServerResponse, status: number, text: string): void {
+  // A cached "not found" would outlive the deploy that adds the file.
+  res.setHeader("cache-control", "no-store");
   send(res, status, "text/plain; charset=utf-8", text);
 }
 
 function sendJson(res: ServerResponse, status: number, value: unknown): void {
   res.setHeader("cache-control", "no-store");
   send(res, status, "application/json; charset=utf-8", JSON.stringify(value));
+}
+
+const digest = (data: string | Buffer): string => createHash("sha256").update(data).digest("base64url").slice(0, 16);
+
+/** Lets caches keep a copy, but they must ask before each use whether it is still current. */
+function sendCached(req: IncomingMessage, res: ServerResponse, type: string, body: string | Buffer): void {
+  const etag = `"${digest(body)}"`;
+  res.setHeader("cache-control", "no-cache");
+  res.setHeader("etag", etag);
+  // Weak comparison: a proxy that compresses the body turns the tag into W/"...".
+  const known = req.headers["if-none-match"]?.split(",").map((tag) => tag.trim().replace(/^W\//, ""));
+  if (known?.includes(etag)) res.writeHead(304).end();
+  else send(res, 200, type, body);
+}
+
+/** One hash over every file of the web directory: it changes when any of them does. */
+async function buildVersion(root: string): Promise<string> {
+  const hash = createHash("sha256");
+  for (const name of (await readdir(root, { recursive: true })).sort()) {
+    // Directories fail to read and add only their name.
+    const body = await readFile(join(root, name)).catch(() => Buffer.alloc(0));
+    hash.update(`${name}\0${body.length}\0`).update(body);
+  }
+  return hash.digest("base64url").slice(0, 16);
+}
+
+/** A quoted local path of a script, style or picture, in an attribute, an import or a template. */
+const ASSET_REFERENCE = /(["'`])((?:\.{0,2}\/)[^"'`?#\n]*\.(?:css|js|svg|png|ico))\1/g;
+
+/**
+ * Adds the build version to asset references, so that a new deploy never reuses a copy
+ * that a browser or Cloudflare cached under the old address.
+ */
+function versioned(body: Buffer, version: string): string {
+  return body.toString("utf8").replace(ASSET_REFERENCE, `$1$2?v=${version}$1`);
 }
 
 async function readJson(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
@@ -124,9 +162,13 @@ export function createApp(
 ): Server {
   // By default the lobby also offers the published generated games.
   const lobby = tables ?? new Tables({}, generator.games);
+  // The files are part of the image, so one hash per process is enough.
+  let version: Promise<string> | undefined;
   return createServer(async (req, res) => {
     const path = (req.url ?? "/").split("?", 1)[0] ?? "/";
     if (path.startsWith("/api/")) {
+      // Also covers the replies without a body.
+      res.setHeader("cache-control", "no-store");
       try {
         if (path === "/api/designs" || path.startsWith("/api/designs/")) {
           const reply = await designs.handle(path, req, () => readJson(req, MAX_DESIGN_BODY_BYTES));
@@ -155,13 +197,25 @@ export function createApp(
     const generated = /^\/present\/(g-[0-9a-f-]+)\.json$/.exec(path)?.[1];
     if (generated) {
       const presentation = generator.games.presentation(generated);
-      return presentation ? sendJson(res, 200, presentation) : sendJson(res, 404, { error: "Nie znaleziono" });
+      if (!presentation) return sendJson(res, 404, { error: "Nie znaleziono" });
+      return sendCached(req, res, "application/json; charset=utf-8", JSON.stringify(presentation));
     }
     const found = await readStatic(webDir, path);
     if (!found || (found.file.includes(`${sep}present${sep}`) && !validPresentation(found))) {
       return sendText(res, 404, "Nie znaleziono");
     }
-    send(res, 200, CONTENT_TYPES[extname(found.file)] ?? "application/octet-stream", found.body);
+    const extension = extname(found.file);
+    let body: string | Buffer = found.body;
+    if (extension === ".html" || extension === ".js") {
+      try {
+        body = versioned(body, await (version ??= buildVersion(webDir)));
+      } catch (error) {
+        version = undefined; // try again on the next request
+        console.error(error);
+        return sendText(res, 500, "Błąd serwera.");
+      }
+    }
+    sendCached(req, res, CONTENT_TYPES[extension] ?? "application/octet-stream", body);
   });
 }
 
