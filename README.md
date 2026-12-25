@@ -38,6 +38,20 @@ The interview over HTTP, under `/api/designs`. Every route needs `Authorization:
 
 The last three answer 202 and call the model in the background: read the design until `busy` is false. After a failure `error` is set and the same request can be sent again. Designs are JSON files in `DATA_DIR/designs` (on the NAS: `ops/<app>/data/`).
 
+## Generation API
+
+Turns a finished design into a playable game, under `/api/generated`, with the same password and lockout as the design API.
+
+| Route | Body | Effect |
+|---|---|---|
+| `POST /api/generated` | `{"design", "provider"?}` | Starts a generation (202). One at a time, at most 20 stored games. |
+| `GET /api/generated` | | Games with status, publication and token totals. |
+| `GET /api/generated/:id` | | `status` (`generating`, `passed`, `failed`), progress, source, tests and gate report. |
+| `POST /api/generated/:id/publish` | | Lists a passed game in the public lobby as `g-<id>`. |
+| `DELETE /api/generated/:id` | | Removes a game. Open tables keep running. |
+
+Games are JSON files in `DATA_DIR/games`. The gates that run a game work in a worker thread, so the server keeps answering. A restart ends a running generation.
+
 ## Create a new project from this template
 
 Use `/lab:new-project <name> "<description>"` in Claude Code, or `lab new-project` from the stacks repository. It creates the repository from this template and replaces the APP_NAME / DESCRIPTION placeholders. Then it deploys to `https://<name>.osabosa.pl`.

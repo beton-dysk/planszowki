@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DesignApi, MAX_DESIGN_BODY_BYTES } from "./design-api.js";
+import { GenerateApi } from "./generate-api.js";
 import { TableError, Tables } from "./tables.js";
 
 // Resolved from the compiled file (dist/src/server.js).
@@ -102,7 +103,14 @@ async function readStatic(root: string, path: string): Promise<{ file: string; b
   }
 }
 
-export function createApp(webDir: string = DEFAULT_WEB_DIR, tables = new Tables(), designs = new DesignApi()): Server {
+export function createApp(
+  webDir: string = DEFAULT_WEB_DIR,
+  tables?: Tables,
+  designs = new DesignApi(),
+  generator = new GenerateApi(designs),
+): Server {
+  // By default the lobby also offers the published generated games.
+  const lobby = tables ?? new Tables({}, generator.games);
   return createServer(async (req, res) => {
     const path = (req.url ?? "/").split("?", 1)[0] ?? "/";
     if (path.startsWith("/api/")) {
@@ -110,7 +118,10 @@ export function createApp(webDir: string = DEFAULT_WEB_DIR, tables = new Tables(
         if (path === "/api/designs" || path.startsWith("/api/designs/")) {
           const reply = await designs.handle(path, req, () => readJson(req, MAX_DESIGN_BODY_BYTES));
           if (reply) return sendJson(res, reply.status, reply.body);
-        } else if (await api(tables, path, req, res)) return;
+        } else if (path === "/api/generated" || path.startsWith("/api/generated/")) {
+          const reply = await generator.handle(path, req, () => readJson(req));
+          if (reply) return sendJson(res, reply.status, reply.body);
+        } else if (await api(lobby, path, req, res)) return;
         sendJson(res, 404, { error: "Nie znaleziono" });
       } catch (error) {
         if (error instanceof TableError) return sendJson(res, error.status, { error: error.message });
