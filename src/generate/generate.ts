@@ -9,7 +9,7 @@ import type { GameCard, Scenario } from "../elicit/card.js";
 import { runBot, type BotOptions, type BotReport } from "../gates/bot.js";
 import { runGates, type Gate, type GateFailure, type GateOptions } from "../gates/run.js";
 import { runScenarios, type ScenarioOptions, type ScenarioSource } from "../gates/scenarios.js";
-import { checkTypes } from "../gates/types.js";
+import { checkTypes, type TypesOptions } from "../gates/types.js";
 import type { Meta } from "../core/types.js";
 import { NO_USAGE, type Usage } from "../llm/log.js";
 import { LlmError, type LlmErrorKind, type Provider } from "../llm/provider.js";
@@ -32,11 +32,13 @@ export interface Progress {
   message?: string;
 }
 
-/** The gates that run a game. They can block their thread for seconds at a time. */
+/** The gates that run a game or the compiler. They can block their thread or hang. */
 export interface GateRunners {
   runGates: typeof runGates;
   runScenarios: typeof runScenarios;
   runBot: typeof runBot;
+  checkTypes: typeof checkTypes;
+  locate: typeof locate;
 }
 
 export interface GenerateOptions {
@@ -45,6 +47,7 @@ export interface GenerateOptions {
   /** Repair calls before the full rewrite. */
   maxRepairs?: number;
   onProgress?: (progress: Progress) => void;
+  types?: TypesOptions;
   gates?: GateOptions;
   scenarios?: ScenarioOptions;
   bot?: BotOptions;
@@ -163,10 +166,11 @@ export async function generateGame(
   {
     maxRepairs = MAX_REPAIRS,
     onProgress,
+    types: typeOptions,
     gates,
     scenarios: scenarioOptions,
     bot,
-    runners = { runGates, runScenarios, runBot },
+    runners = { runGates, runScenarios, runBot, checkTypes, locate },
   }: GenerateOptions = {},
 ): Promise<GenerateResult> {
   const totals: Totals = { attempts: 0, repairs: 0, rewrites: 0, calls: 0, usage: { ...NO_USAGE } };
@@ -233,7 +237,7 @@ export async function generateGame(
     totals.attempts++;
 
     report("types", "start");
-    const lines = await checkTypes(code);
+    const lines = await runners.checkTypes(code, typeOptions);
     if (lines.length) {
       const message = lines.join("\n");
       return failed({ stage: "types", gate: "types", message, players: null, seed: null, fn: null, scenario: null });
@@ -271,7 +275,7 @@ export async function generateGame(
   async function repair(found: Failure): Promise<boolean> {
     const current = source!;
     const test = tests?.find((t) => t.id === found.scenario);
-    const { snippet, types } = await locate(current, targets(found));
+    const { snippet, types } = await runners.locate(current, targets(found), typeOptions);
     if (!snippet && !test) return false;
 
     totals.repairs++;
@@ -312,6 +316,11 @@ export async function generateGame(
       await writeRules("rewrite");
     }
   } catch (error) {
+    // By name: from a worker thread the error arrives without its class.
+    if (error instanceof Error && error.name === "TypeCheckTimeout") {
+      report("types", "failed", { gate: "types", message: error.message });
+      return giveUp("Nie udało się utworzyć gry: sprawdzanie typów kodu nie skończyło się na czas. Spróbuj ponownie.");
+    }
     if (!(error instanceof LlmError)) throw error;
     return giveUp(`Nie udało się utworzyć gry. ${LLM_REASONS[error.kind]}`);
   }

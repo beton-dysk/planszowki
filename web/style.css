@@ -8,6 +8,10 @@ label { display: block; margin: 0.4rem 0; }
 ul { padding-left: 1.1rem; margin: 0.2rem 0; }
 summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
 #error { color: #c00; }
+.site { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.75rem; }
+.site h1 { margin: 0; font-size: 1.5rem; }
+.site a { display: inline-flex; align-items: center; min-height: 2.75rem; color: inherit; text-decoration: none; }
+.site > a { padding: 0 0.75rem; border: 1px solid; border-radius: 0.5rem; font-size: 0.9rem; }
 
 .table section { padding: 0 0.4rem 0.4rem; }
 .table h3 { font-size: 1rem; margin: 0.5rem 0; }
@@ -16,6 +20,9 @@ summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
 .table .player section { border: 0; padding: 0; margin: 0.3rem 0; }
 .table .player section h3 { font-size: 0.85rem; margin: 0.2rem 0; }
 .value { margin: 0.3rem 0; }
+/* A player's name and numbers share a line; empty sections are not shown. */
+.table .player > h3, .table .player > .value { display: inline-block; margin: 0.3rem 0.75rem 0.1rem 0; }
+.table .player section.vacant { height: 0; margin: 0; overflow: hidden; visibility: hidden; }
 .muted { opacity: 0.6; }
 .icon { width: 1.1em; height: 1.1em; flex: none; stroke: currentColor; stroke-width: 1; }
 
@@ -65,9 +72,24 @@ summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
 .art-card .cost { align-self: stretch; gap: 0 0.1rem; background: #14121ad9; border-radius: 0.3rem; }
 .art-card .chip { font-size: 0.8rem; gap: 0; }
 .art-card .chip .icon { width: 0.9rem; height: 0.9rem; }
-/* A named card shows the name and the cost together, low on the picture. */
-.art-card .card-title { margin-top: auto; }
-.art-card .card-title + .cost { margin-top: 0; }
+/* A deck or a hidden card is as tall as the cards next to it. */
+.card.art-card.back { aspect-ratio: auto; min-height: 5.5rem; }
+/* The cost has its own strip under the window: it covers only the frame of the picture, and two rows fit. */
+.card.art-card:has(.cost):not(:has(.card-title)) { aspect-ratio: auto; justify-content: flex-start; gap: 0; padding: 0 0 0.1rem; }
+.art-card:has(.cost):not(:has(.card-title)) > .art { position: static; flex: none; order: 1; height: auto; aspect-ratio: 5 / 7; z-index: auto; }
+.art-card:has(.cost):not(:has(.card-title)) .card-head { position: absolute; top: 0.25rem; left: 0; }
+.art-card:not(:has(.card-title)) .cost { position: relative; order: 2; margin-top: -23%; min-height: 2.2rem; align-content: center; }
+/* A named card (a patron) is a small picture beside its points, name and cost. */
+.cards:has(.art-card .card-title) { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
+.card.art-card:has(.card-title) {
+  display: grid; grid-template-columns: 3rem minmax(0, 1fr); grid-template-areas: "art head" "art title" "art cost";
+  align-content: center; justify-items: start; column-gap: 0.5rem; aspect-ratio: auto; padding: 0.3rem; text-align: left;
+}
+.art-card:has(.card-title) > .art { position: static; grid-area: art; align-self: center; height: auto; aspect-ratio: 5 / 7; z-index: auto; }
+.art-card:has(.card-title) .card-head { grid-area: head; padding: 0; }
+.art-card:has(.card-title) .card-head strong::after { content: " pkt"; }
+.art-card .card-title { grid-area: title; font-size: 0.8rem; }
+.art-card:has(.card-title) .cost { grid-area: cost; justify-content: flex-start; margin: 0; background: none; }
 
 .playable { cursor: pointer; outline: 2px solid Highlight; outline-offset: -1px; }
 .picker {

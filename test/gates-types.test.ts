@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkTypes } from "../src/gates/types.js";
+import { workerRunners } from "../src/gates/in-worker.js";
+import { checkTypes, inspectSource } from "../src/gates/types.js";
 
 const gems = await readFile(fileURLToPath(new URL("../../src/games/gems/rules.ts", import.meta.url)), "utf8");
 
@@ -59,4 +60,17 @@ test("references and outside imports cannot read files", async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a compiler run over the time limit fails", async () => {
+  const timeout = { name: "TypeCheckTimeout" };
+  await assert.rejects(checkTypes(gems, { timeoutMs: 1 }), timeout);
+  await assert.rejects(inspectSource(gems, () => null, { timeoutMs: 1 }), timeout);
+});
+
+test("the time limit also holds in the gate worker thread", async () => {
+  await assert.rejects(workerRunners.checkTypes(gems, { timeoutMs: 1 }), { name: "TypeCheckTimeout" });
+  assert.deepEqual(await workerRunners.checkTypes(gems), []);
+  const { types } = await workerRunners.locate(gems, []);
+  assert.ok(types.length > 0);
 });
