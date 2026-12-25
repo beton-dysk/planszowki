@@ -1,7 +1,7 @@
 // The players of a table: the seat's own area at the bottom and the opponents above.
 //
 // `ui` is the context of components.js plus { model, toMove, lifted(zone, id), onToken,
-// onCard(card), winners }. Every piece is registered, so that clicks, flights and tests
+// onCard(card), onPlayer(seat), winners }. Every piece is registered, so that clicks, flights and tests
 // can find it by zone and id.
 import { Container, Graphics } from "../vendor/pixi.js";
 import { THEME, cardFace, clickable, pile, pileRise, stack, text } from "./components.js";
@@ -44,6 +44,12 @@ function zone(ui, parent, name, x, y, width, height) {
   place(ui, parent, new Container(), x, y, { kind: "zone", zone: name, w: width, h: height });
 }
 
+/** A click on a player's area, between the pieces too, opens the enlarged view. */
+function openable(ui, node, seat, width, height) {
+  node.addChildAt(new Graphics().rect(0, 0, width, height).fill({ color: "#ffffff", alpha: 0.001 }), 0);
+  clickable(node, () => ui.onPlayer(seat));
+}
+
 /** A card of a player: clickable when a move plays it. */
 export function playerCard(ui, parent, card, x, y, width, height) {
   const node = cardFace(ui, card, width, height);
@@ -76,6 +82,7 @@ export const OPPONENT = { width: 414, height: 136 };
 export function opponent(ui, player) {
   const node = new Container();
   const s = player.seat;
+  openable(ui, node, s, OPPONENT.width, OPPONENT.height);
   ui.register(node, {
     kind: "player",
     zone: `player:${s}`,
@@ -187,6 +194,27 @@ export function ownArea(ui, player, { width, narrow }) {
   place(ui, identity, text(ui, turn, { size: 19, color: ui.toMove === s ? THEME.gold : THEME.dim, anchor: [0.5, 0.5] }), 62, 128);
   const identityWidth = 140;
 
+  // Patrons sit in a place of their own beside the points, empty until one arrives.
+  const patrons = new Container();
+  let patronsWidth = 0;
+  if (player.awards.length) {
+    const awards = player.awards.flatMap((a) => a.cards);
+    const w = 84;
+    const h = 118;
+    // Two lie side by side; more fan out, each still showing its points.
+    const step = awards.length > 2 ? 36 : w + 6;
+    patronsWidth = w + Math.max(0, awards.length - 1) * step;
+    zone(ui, patrons, `patrons:${s}`, 0, 10, w, h);
+    if (!awards.length) {
+      patrons.addChild(
+        new Graphics().roundRect(0, 10, w, h, 6).fill({ color: "#ffffff", alpha: 0.04 }).stroke({ color: THEME.dim, width: 1.5, alpha: 0.35 }),
+      );
+    }
+    awards.forEach((card, i) => playerCard(ui, patrons, card, i * step, 10, w, h));
+    const title = text(ui, player.awards[0].title, { size: 14, color: THEME.dim, anchor: [0.5, 0.5] });
+    place(ui, patrons, title, w / 2, 140);
+  }
+
   const piles = new Container();
   let pilesWidth = 0;
   if (player.bought) {
@@ -246,20 +274,18 @@ export function ownArea(ui, player, { width, narrow }) {
       cardsWidth += cardW + 10;
     }
   }
-  zone(ui, cards, `patrons:${s}`, cardsWidth, 0, cardW, cardH);
-  const awards = player.awards.flatMap((a) => a.cards);
-  // Awards lie side by side while there are few, then they fan out.
-  const spread = awards.length > 2 ? 52 : cardW + 8;
-  awards.forEach((card, i) => playerCard(ui, cards, card, cardsWidth + i * spread, 0, cardW, cardH));
-  if (awards.length) cardsWidth += cardW + (awards.length - 1) * spread + 10;
   cardsWidth = Math.max(0, cardsWidth - 10);
 
   const box = { kind: "player", zone: `player:${s}`, id: s, label: playerName(player), h: cardH };
 
+  // The points and the patrons form one block.
+  const front = identityWidth + (patronsWidth ? patronsWidth + 8 : 0);
+
   if (narrow) {
     place(ui, node, identity, 8, 0);
-    piles.scale.set(Math.min(1, (width - identityWidth - 16) / Math.max(1, pilesWidth)));
-    place(ui, node, piles, identityWidth + 8, 0);
+    place(ui, node, patrons, identityWidth + 8, 0);
+    piles.scale.set(Math.min(1, (width - front - 16) / Math.max(1, pilesWidth)));
+    place(ui, node, piles, front + 8, 0);
     tokens.scale.set(Math.min(1, (width - 16) / Math.max(1, tokensWidth)));
     place(ui, node, tokens, (width - tokensWidth * tokens.scale.x) / 2, 140);
     cards.scale.set(Math.min(1, (width - 16) / Math.max(1, cardsWidth)));
@@ -267,19 +293,21 @@ export function ownArea(ui, player, { width, narrow }) {
     node.boxHeight = 200 + disc + (cardsWidth ? cardH : 0);
     const extra = written(player.counts, player.values);
     if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.dim }), 8, -14);
+    openable(ui, node, s, width, node.boxHeight);
     ui.register(node, { ...box, w: width });
     return node;
   }
 
   const margin = 24;
   const gap = 28;
-  const total = identityWidth + pilesWidth + tokensWidth + cardsWidth + 3 * gap;
+  const total = front + pilesWidth + tokensWidth + cardsWidth + 3 * gap;
   const scale = Math.min(1, (width - 2 * margin) / total);
   const inner = (width - 2 * margin) / scale;
   place(ui, node, identity, 0, 0);
-  place(ui, node, piles, identityWidth + gap, 0);
+  place(ui, node, patrons, identityWidth, 0);
+  place(ui, node, piles, front + gap, 0);
   // Tokens sit in the middle unless the neighbours need the room.
-  const from = identityWidth + gap + pilesWidth + gap;
+  const from = front + gap + pilesWidth + gap;
   const to = inner - cardsWidth - gap - tokensWidth;
   place(ui, node, tokens, Math.max(from, Math.min(to, (inner - tokensWidth) / 2)), 0);
   place(ui, node, cards, inner - cardsWidth, 4);
@@ -287,7 +315,8 @@ export function ownArea(ui, player, { width, narrow }) {
   node.pivot.set(-margin / scale, 0);
   node.boxHeight = cardH + 4;
   const extra = written(player.counts, player.values);
-  if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.dim }), identityWidth + gap, -18);
+  if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.dim }), front + gap, -18);
+  openable(ui, node, s, inner, node.boxHeight);
   ui.register(node, { ...box, w: inner });
   return node;
 }

@@ -46,7 +46,11 @@ export function glow(width, height, radius) {
 export function clickable(node, onTap) {
   node.eventMode = "static";
   node.cursor = "pointer";
-  node.on("pointertap", onTap);
+  // A piece answers for itself: the area under it must not react to the same tap.
+  node.on("pointertap", (event) => {
+    event.stopPropagation();
+    onTap();
+  });
   return node;
 }
 

@@ -174,3 +174,29 @@ test("a seat that opens the page late still gets every move", async () => {
   const late = (await tables.view(seat!.token, -1))!;
   assert.deepEqual(late.events.map((e) => e.version), Array.from({ length: late.version }, (_, i) => i + 1));
 });
+
+test("the enlarged view of an opponent does not reveal a hidden reserved card", async () => {
+  const tables = new Tables();
+  const [first, second] = await tables.create("gems", [false, false]);
+  const start = (await tables.view(first!.token))!;
+  const blind = (start.options as Move[]).findIndex((o) => o.type === "reserveBlind");
+  await tables.move(first!.token, start.version, blind);
+
+  const reserved = async (token: string) => {
+    const data = (await tables.view(token))!;
+    const table = model.buildTable(gems(), data.view, { seat: data.seat, bots: data.bots, options: data.options });
+    return model.details(table, 0).sections.find((s: any) => s.key === "reserved").cards;
+  };
+
+  const [theirs] = await reserved(second!.token);
+  assert.equal(theirs.hidden, true);
+  assert.equal(theirs.id, null);
+  assert.equal(theirs.title, undefined);
+  assert.equal(theirs.points, undefined);
+  assert.deepEqual(theirs.cost, []);
+  assert.equal(theirs.label, "zakryta karta poziom 1");
+
+  const [mine] = await reserved(first!.token);
+  assert.equal(typeof mine.id, "number", "the owner sees the card");
+  assert.ok(mine.cost.length > 0);
+});
