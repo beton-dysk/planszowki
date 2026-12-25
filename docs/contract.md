@@ -1,0 +1,60 @@
+# Rules contract
+
+One game is one module, `src/games/<id>/rules.ts`, that exports `rules: Rules<Data, Move>` (types in `src/core/types.ts`). `src/discover.ts` finds every directory in `src/games/`, so adding a game edits no shared file. `src/games/example/` is a small complete example.
+
+Code in `src/core` and `src/games` runs inside QuickJS: relative imports only, no Node or browser APIs. `tsconfig.pure.json` type-checks it without them as part of `npm test`.
+
+## State
+
+```ts
+{ players, rng, stack: Frame[], result: Result | null, data }
+```
+
+- Plain JSON only: no classes, `Map`, `Set`, functions, `undefined` or `NaN`.
+- `data` belongs to the game. The other fields belong to the core.
+- `stack` holds the steps still to do, the next one last. A frame is `{ kind, seat?, data? }`.
+- All randomness comes from `fx` (`next`, `int`, `shuffle`), which advances `rng` in the state. Never use `Math.random` or `Date`, and keep no mutable variables outside the state.
+
+## Module
+
+| Member | Meaning |
+|---|---|
+| `meta` | `id` (the directory name), `title` and `description` (Polish), `players: { min, max }` |
+| `setup(players, fx)` | Returns the initial `data` and pushes the first step |
+| `frames` | All step kinds, by name |
+| `view(state, seat)` | What the seat may see, including what is public at the end |
+| `determinize(state, seat, random)` | Re-deals in place everything the seat cannot see; empty without hidden information |
+| `invariants(state)` | `null`, or a description of what is broken (lost cards, negative stock) |
+
+A step is one of:
+
+- **decision**: `options(state, frame)` lists the legal moves (plain JSON) for `frame.seat`, and `apply(state, frame, move, fx)` plays one. An empty list skips the step.
+- **automatic**: `run(state, frame, fx)`.
+
+The core pops the frame before calling `apply` or `run`. `fx.push(a, b)` schedules `a` before `b`, above whatever is already on the stack. `fx.end(result)` finishes the game. A game that can go on forever needs its own turn limit and sets `result.capped`.
+
+`options`, `view`, `invariants` must not change the state.
+
+## Core (`src/core/core.ts`)
+
+| Function | Meaning |
+|---|---|
+| `create(rules, players, seed)` | New state, advanced to the first decision |
+| `pending(rules, state)` | `{ seat, kind, options }`, or `null` when the game is over |
+| `apply(rules, state, index)` | Plays `options[index]`, changing the state in place |
+| `determinize(rules, state, seat, seed)` | A copy with hidden information and future randomness re-drawn |
+| `clone(value)` | JSON copy |
+
+A game record is `(players, seed, move indexes)`. If `apply` throws, the state may be half changed: discard it, or apply to a clone.
+
+## Checks (`src/core/check.ts`)
+
+`checkGame(rules)` returns a list of failures. For every supported player count it plays random games and checks that:
+
+- each game ends with a result within the decision limit;
+- the state stays plain JSON and `invariants` returns `null`;
+- after `determinize` for a seat, its view (and its options, when it decides) are unchanged;
+- reading functions leave the state unchanged;
+- the same seed and moves give the same state.
+
+`npm test` runs this over all discovered games. The hidden-information check is only as good as `determinize`: one that does nothing hides leaks, so it must re-deal every hidden item.
