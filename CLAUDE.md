@@ -19,3 +19,11 @@ Part of the beton-dysk homelab. `main` deploys to `https://planszowki.${DOMAIN}`
 
 ## Development notes
 <!-- Stack, how to run it and its tests, important decisions. Keep it short. -->
+
+- Node + TypeScript (ES modules). Runtime dependencies: `esbuild` (bundles a game) and `quickjs-emscripten` (runs it). Dev: `typescript`, `@types/node`. Ask before adding more. Tests use `node:test`.
+- `npm ci && npm test` compiles `src/` and `test/` to `dist/` and runs the tests. `npm run build && npm start` serves on `APP_PORT` (default 3000).
+- `src/server.ts`: `GET /health`, the JSON API under `/api/` and static files from `web/`. UI text is Polish; code, logs and docs are English.
+- `src/tables.ts`: in-memory tables (capped, expire when idle, lost on restart). Game code runs only in the sandbox. A seat is its secret token (`/#s=<token>` in the browser, `Authorization: Bearer` in the API) and gets only its own view and options.
+- A move may carry a Polish `label`, shown on its button (a convention, not part of the core contract).
+- Relative imports use the `.js` extension (`nodenext` resolution).
+- The `Dockerfile` copies named paths only: add new runtime directories there.

@@ -9,7 +9,7 @@ protected = [".github/**", ".claude/**", "CLAUDE.md", "lab.toml", ".gitignore", 
 
 [smoke]
 # Paths probed on https://<app>.<domain> after each deploy.
-paths = ["/"]
+paths = ["/", "/health"]
 
 [preview]
 # PRs labelled `preview` get a temporary copy at https://<app>-pr<N>.<domain>.
@@ -21,4 +21,4 @@ mode = "auto"
 
 [test]
 # Test command run by CI and by workers, e.g. "uv run pytest -q" or "npm test". Empty = no tests.
-cmd = ""
+cmd = "npm ci && npm test"
