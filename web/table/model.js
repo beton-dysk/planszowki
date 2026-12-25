@@ -250,7 +250,7 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
         values: into.values.slice(1),
         banks: into.banks,
         counts: into.piles,
-        bought: bought.length ? { name: bought[0].name, cards: bought.flatMap((l) => l.cards) } : null,
+        bought: bought.length ? { name: bought[0].name, title: bought[0].title, cards: bought.flatMap((l) => l.cards) } : null,
         // A player's rows of cards are part of the hand.
         hands: [...into.lists.filter((l) => l.click), ...into.rows],
         awards: into.lists.filter((l) => !l.click && !styles[l.style].accent),
@@ -268,6 +268,40 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
     zoneStyles,
     zoneTitles,
     accents: [...accents].sort((a, b) => order.indexOf(a) - order.indexOf(b)),
+  };
+}
+
+/**
+ * Everything a player owns, for the enlarged view. It only holds what the seat's view gave:
+ * a card hidden from this seat stays a face-down card with no id, points or cost.
+ */
+export function details(table, seat) {
+  const player = table.players[seat];
+  if (!player) return null;
+  const rank = (card) => {
+    const at = table.accents.indexOf(card.accent);
+    return at < 0 ? table.accents.length : at;
+  };
+  const sections = [];
+  const add = (key, title, cards) => {
+    const found = sections.find((s) => s.key === key);
+    if (found) found.cards.push(...cards);
+    else sections.push({ key, title: title ?? table.zoneTitles.get(key) ?? key, cards: [...cards] });
+  };
+  if (player.bought) {
+    const cards = [...player.bought.cards].sort((a, b) => rank(a) - rank(b) || (a.level ?? 0) - (b.level ?? 0));
+    add(parseZone(player.bought.name).base, player.bought.title, cards);
+  }
+  for (const list of [...player.hands, ...player.awards]) add(list.key, list.title, list.cards);
+  return {
+    seat,
+    me: player.me,
+    bot: player.bot,
+    score: player.score,
+    sections,
+    tokens: player.banks.flatMap((bank) => bank.tokens.filter((t) => t.n).map(({ id, n }) => ({ id, n }))),
+    counts: player.counts,
+    values: player.values,
   };
 }
 

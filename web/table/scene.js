@@ -4,7 +4,7 @@ import { Application, Container, Graphics, Rectangle } from "../vendor/pixi.js";
 import { createPictures } from "./assets.js";
 import { THEME, button, cardFace, clickable, deck, stack, text, token } from "./components.js";
 import { entryText } from "./log.js";
-import { exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
+import { details, exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
 import { OPPONENT, opponent, ownArea, playerCard, written } from "./seats.js";
 
 const FLIGHT_MS = 550;
@@ -38,6 +38,8 @@ export async function createScene(host, { game, openList }) {
     info: null,
     selection: { zone: null, ids: [] },
     popover: null,
+    /** The seat whose pieces are shown enlarged. */
+    details: null,
     note: null,
     latest: [],
     busy: false,
@@ -84,6 +86,7 @@ export async function createScene(host, { game, openList }) {
       lifted: (zoneName, id) => (selection.zone === zoneName ? countOf(selection.ids, id) : 0),
       onToken,
       onCard,
+      onPlayer,
     };
     const add = (node, x, y, meta, parent = root) => {
       node.position.set(x, y);
@@ -397,9 +400,97 @@ export async function createScene(host, { game, openList }) {
       root.addChild(ring);
     }
 
+    if (live && state.details !== null) overlay(ui, root, items, view, H);
     if (live && state.popover) popover(ui, root, items, view, H);
 
     return { root, items, view, H };
+  }
+
+  /** Everything one player owns, enlarged, over the table. */
+  function overlay(ui, root, items, view, H) {
+    const data = details(state.table, state.details);
+    if (!data) return;
+    const { W } = view;
+    // Larger than the table, so that a click beside it closes too.
+    const shade = new Graphics().rect(-W, -H, 3 * W, 3 * H).fill({ color: "#0b0910", alpha: 0.78 });
+    clickable(shade, closeDetails).cursor = "default";
+    root.addChild(shade);
+
+    const cardW = 112;
+    const cardH = Math.round(cardW * 1.4);
+    const gap = 10;
+    const pad = 24;
+    const perRow = Math.max(1, Math.floor((Math.min(W - 16, 1300) - 2 * pad + gap) / (cardW + gap)));
+    const widest = Math.max(0, ...data.sections.map((s) => Math.min(perRow, s.cards.length)));
+    const width = Math.max(Math.min(560, W - 16), widest * (cardW + gap) - gap + 2 * pad);
+
+    const panel = new Container();
+    const found = [];
+    const content = new Container();
+    let y = pad;
+    const line = (words, options, height) => {
+      const node = text(ui, words, { wrap: width - 2 * pad, ...options });
+      node.position.set(pad, y);
+      content.addChild(node);
+      y += Math.max(height, node.height + 6);
+    };
+    const who = data.me ? "Ty" : `Gracz ${data.seat + 1}${data.bot ? " (bot)" : ""}`;
+    const score = data.score === undefined ? "" : ` · punkty: ${data.score}`;
+    line(`${who}${score}`, { size: 30, color: THEME.gold }, 44);
+
+    let x = pad;
+    for (const { id, n } of data.tokens) {
+      const disc = token(ui, id, 40);
+      disc.position.set(x + 20, y + 20);
+      const amount = text(ui, `×${n}`, { size: 20, anchor: [0, 0.5] });
+      amount.position.set(x + 44, y + 20);
+      content.addChild(disc, amount);
+      found.push({ kind: "token", id, count: n, x, y, w: 40, h: 40 });
+      x += 52 + amount.width + 16;
+    }
+    if (data.tokens.length) y += 52;
+    const extra = written(data.counts, data.values);
+    if (extra.length) line(extra.join("   "), { size: 16, color: THEME.dim }, 24);
+
+    for (const section of data.sections) {
+      line(`${section.title} (${section.cards.length})`, { size: 20, color: THEME.dim }, 30);
+      section.cards.forEach((card, i) => {
+        const cx = pad + (i % perRow) * (cardW + gap);
+        const cy = y + Math.floor(i / perRow) * (cardH + gap);
+        const face = cardFace(ui, { ...card, glow: false }, cardW, cardH);
+        face.position.set(cx, cy);
+        content.addChild(face);
+        found.push({ kind: "card", id: card.id, label: card.label, x: cx, y: cy, w: cardW, h: cardH });
+      });
+      y += Math.ceil(section.cards.length / perRow) * (cardH + gap) + 4;
+    }
+    const height = y + pad - 4;
+
+    const back = new Graphics()
+      .roundRect(0, 0, width, height, 18)
+      .fill({ color: "#1b1725", alpha: 0.98 })
+      .stroke({ color: THEME.gold, width: 2 });
+    // The panel swallows its own clicks: only the outside closes it.
+    back.eventMode = "static";
+    const close = button(ui, "✕", closeDetails, { primary: false, minWidth: 40 });
+    close.position.set(width - pad - 12, pad + 12);
+    panel.addChild(back, content, close);
+
+    // All of it fits the part of the table the player is looking at.
+    const seen = view.narrow ? view.height / view.scale : H;
+    const centre = view.narrow ? host.scrollTop / view.scale + seen / 2 : H / 2;
+    const scale = Math.min(1, (W - 16) / width, (seen - 16) / height);
+    const left = (W - width * scale) / 2;
+    const top = Math.max(8, centre - (height * scale) / 2);
+    panel.scale.set(scale);
+    panel.position.set(left, top);
+    root.addChild(panel);
+
+    found.push({ kind: "button", id: "✕", label: "Zamknij", playable: true, x: close.x - 20, y: close.y - 21, w: 40, h: 42 });
+    found.push({ kind: "panel", id: data.seat, label: who, x: 0, y: 0, w: width, h: height });
+    for (const { x: bx, y: by, w, h, ...item } of found) {
+      items.push({ ...item, zone: "details", x: left + bx * scale, y: top + by * scale, width: w * scale, height: h * scale });
+    }
   }
 
   /** A big copy of the clicked card with a button for each move it offers. */
@@ -487,6 +578,26 @@ export async function createScene(host, { game, openList }) {
     state.popover = { card, moves: card.moves };
     redraw();
   }
+
+  function onPlayer(seat) {
+    if (state.busy) return;
+    state.details = seat;
+    state.popover = null;
+    redraw();
+  }
+
+  function closeDetails() {
+    state.details = null;
+    redraw();
+  }
+
+  function onKey(event) {
+    if (event.key !== "Escape" || (state.details === null && !state.popover)) return;
+    state.details = null;
+    state.popover = null;
+    redraw();
+  }
+  window.addEventListener("keydown", onKey);
 
   function onDeck(pile) {
     if (state.busy) return;
@@ -648,7 +759,8 @@ export async function createScene(host, { game, openList }) {
       state.selection = { zone: null, ids: [] };
       state.latest = [];
       draw();
-      if (reducedMotion() || document.hidden) return;
+      // Pieces would fly across the enlarged view; it just updates instead.
+      if (reducedMotion() || document.hidden || state.details !== null) return;
       const after = compose(table, false);
       for (const { events } of moves.slice(-ANIMATED_MOVES)) {
         if (gone || document.hidden) break;
@@ -690,6 +802,7 @@ export async function createScene(host, { game, openList }) {
       gone = true;
       clearTimeout(latestTimer);
       observer.disconnect();
+      window.removeEventListener("keydown", onKey);
       delete window.__table;
       app.destroy({ removeView: true }, { children: true });
       pictures.destroy();
