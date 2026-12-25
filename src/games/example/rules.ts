@@ -41,7 +41,8 @@ export const rules: Rules<Data, Move> = {
   frames: {
     play: {
       options: (s, f) => s.data.hands[f.seat!]!.map((card) => ({ card })),
-      apply(s, f, move) {
+      apply(s, f, move, fx) {
+        fx.emit({ type: "move", seat: f.seat!, from: `hand:${f.seat}`, to: "table", card: move.card });
         const hand = s.data.hands[f.seat!]!;
         hand.splice(hand.indexOf(move.card), 1);
         s.data.table.push({ seat: f.seat!, card: move.card });
@@ -51,6 +52,7 @@ export const rules: Rules<Data, Move> = {
       run(s, _f, fx) {
         const best = s.data.table.reduce((a, b) => (b.card > a.card ? b : a));
         s.data.tricks[best.seat]!++;
+        fx.emit({ type: "move", seat: best.seat, from: "table", to: "discard", cards: s.data.table.map((t) => t.card) });
         s.data.discard.push(...s.data.table.map((t) => t.card));
         s.data.table = [];
         if (s.data.hands.some((h) => h.length)) return fx.push(...turns(best.seat, s.players));

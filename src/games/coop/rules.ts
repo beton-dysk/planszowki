@@ -58,18 +58,23 @@ export const rules: Rules<Data, Move> = {
         const hand = hands[f.seat!]!;
         hand.splice(hand.indexOf(card), 1);
         discard.push(card);
+        fx.emit({ type: "move", seat: f.seat!, from: `hand:${f.seat}`, to: "discard", card });
         levels[sector(card)] = Math.max(0, levels[sector(card)]! - power(card));
         if (!s.data.deck.length) {
           s.data.deck = fx.shuffle(discard);
           s.data.discard = [];
+          fx.emit({ type: "move", from: "discard", to: "deck" });
         }
-        hand.push(s.data.deck.pop()!);
+        const drawn = s.data.deck.pop()!;
+        hand.push(drawn);
+        fx.emit({ type: "move", seat: f.seat!, from: "deck", to: `hand:${f.seat}` }, { seats: [f.seat!], data: { card: drawn } });
       },
     },
     threat: {
       run(s, f, fx) {
         const target = s.data.threats.pop()!;
         s.data.hit.push(target);
+        fx.emit({ type: "wave", sector: target });
         if (++s.data.levels[target]! >= FLOOD) return fx.end({ winners: [] });
         if (!s.data.threats.length) return fx.end({ winners: s.data.hands.map((_, seat) => seat) });
         fx.push(...turn(((f.data as Seat) + 1) % s.players));

@@ -7,7 +7,7 @@ Code in `src/core` and `src/games` runs inside QuickJS: relative imports only, n
 ## State
 
 ```ts
-{ players, rng, stack: Frame[], result: Result | null, data }
+{ players, rng, stack: Frame[], result: Result | null, events: LoggedEvent[], data }
 ```
 
 - Plain JSON only: no classes, `Map`, `Set`, functions, `undefined` or `NaN`.
@@ -35,6 +35,21 @@ The core pops the frame before calling `apply` or `run`. `fx.push(a, b)` schedul
 
 `options`, `view`, `invariants` must not change the state.
 
+## Events
+
+A move reports what happened with `fx.emit(event, secret?)`, so that it can be shown (and later animated) without comparing views.
+
+```ts
+fx.emit({ type: "move", seat, from: "deck", to: `hand:${seat}` }, { seats: [seat], data: { card } });
+```
+
+- `event` is plain JSON that **every seat** sees: `type`, optionally `seat` (who did it), and any other fields.
+- A piece that travels is `type: "move"` with `from` and `to`, zone names of the game such as `bank`, `deck` or `hand:1`. Other types (`pass`, `offer`, `wave`) are up to the game.
+- `secret.data` holds fields that only `secret.seats` get, merged into the event. `eventsFor(events, seat)` does that; `state.events` must never be sent to a seat as it is.
+- A secret must not replace the whole event: the others still learn that something happened, so do not emit what they may not even know about.
+- `state.events` holds the events of the latest move only (at most 200), including those of the automatic steps after it. `emit` copies its arguments. `create` reports no events.
+- Events must not tell a seat more than its view before and after the move does. `view` must not read `state.events`.
+
 ## Core (`src/core/core.ts`)
 
 | Function | Meaning |
@@ -42,10 +57,15 @@ The core pops the frame before calling `apply` or `run`. `fx.push(a, b)` schedul
 | `create(rules, players, seed)` | New state, advanced to the first decision |
 | `pending(rules, state)` | `{ seat, kind, options }`, or `null` when the game is over |
 | `apply(rules, state, index)` | Plays `options[index]`, changing the state in place |
-| `determinize(rules, state, seat, seed)` | A copy with hidden information and future randomness re-drawn |
+| `determinize(rules, state, seat, seed)` | A copy with hidden information and future randomness re-drawn, without events |
+| `eventsFor(events, seat)` | The events as the seat may see them |
 | `clone(value)` | JSON copy |
 
 A game record is `(players, seed, move indexes)`. If `apply` throws, the state may be half changed: discard it, or apply to a clone.
+
+## Table API
+
+`GET /api/seat?since=<version>` and `POST /api/seat/move` answer with `events: [{ version, events }]`: what this seat may see of each move after `since` (for a move: after the version it was played at, bot replies included). Without `since` the list is empty. A table remembers the last 100 moves.
 
 ## Checks (`src/core/check.ts`)
 
@@ -54,6 +74,7 @@ A game record is `(players, seed, move indexes)`. If `apply` throws, the state m
 - each game ends with a result within the decision limit;
 - the state stays plain JSON and `invariants` returns `null`;
 - after `determinize` for a seat, its view (and its options, when it decides) are unchanged;
+- when a move played in two positions that look alike to a seat leads to views that look alike, its events look alike too (a few re-deals per move, so a rare leak can slip through);
 - reading functions leave the state unchanged;
 - the same seed and moves give the same state.
 

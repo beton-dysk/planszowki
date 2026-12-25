@@ -2,13 +2,15 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
-import type { Pending } from "./core/core.js";
-import type { Meta, Seat, State } from "./core/types.js";
+import { eventsFor, type Pending } from "./core/core.js";
+import type { GameEvent, LoggedEvent, Meta, Seat, State } from "./core/types.js";
 import { bundleGame } from "./sandbox/bundle.js";
 import { Sandbox } from "./sandbox/sandbox.js";
 
 /** Bot moves made for one request before giving up; far above the longest real game. */
 const MAX_BOT_MOVES = 10_000;
+/** Moves whose events a table remembers. */
+const MAX_LOGGED_MOVES = 100;
 
 export interface TableLimits {
   maxTables: number;
@@ -38,6 +40,8 @@ interface Table {
   bots: boolean[];
   /** Number of moves played. */
   version: number;
+  /** Events of the latest moves, unfiltered. */
+  log: { version: number; events: LoggedEvent[] }[];
   lastUsed: number;
   tokens: string[];
   /** Tail of the queue that keeps work on one table in order. */
@@ -55,6 +59,8 @@ export interface SeatView {
   options: unknown[];
   result: State["result"];
   view: unknown;
+  /** What happened in the moves after the version the client asked about, as this seat may see it. */
+  events: { version: number; events: GameEvent[] }[];
 }
 
 function serial<T>(table: Table, work: () => Promise<T>): Promise<T> {
@@ -70,6 +76,8 @@ async function play(table: Table, index: number): Promise<void> {
   table.state = state;
   table.pending = pending;
   table.version++;
+  table.log.push({ version: table.version, events: state.events });
+  if (table.log.length > MAX_LOGGED_MOVES) table.log.shift();
 }
 
 /** The random bot: plays until a human has to decide or the game ends. */
@@ -138,6 +146,7 @@ export class Tables {
         pending: await sandbox.pending(state),
         bots: bots as boolean[],
         version: 0,
+        log: [],
         lastUsed: 0,
         tokens: [],
         queue: Promise.resolve(),
@@ -162,7 +171,7 @@ export class Tables {
     const { table, seat } = this.#seat(token);
     return serial(table, async () => {
       await playBots(table); // resumes after a failed bot move
-      return table.version === since ? null : this.#describe(table, seat);
+      return table.version === since ? null : this.#describe(table, seat, since);
     });
   }
 
@@ -175,14 +184,15 @@ export class Tables {
       if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= table.pending.options.length) {
         throw new TableError(400, "Niedozwolony ruch.");
       }
+      const since = table.version;
       await play(table, index as number);
       await playBots(table);
-      return this.#describe(table, seat);
+      return this.#describe(table, seat, since);
     });
   }
 
-  async #describe(table: Table, seat: Seat): Promise<SeatView> {
-    const { meta, pending, bots, version, state } = table;
+  async #describe(table: Table, seat: Seat, since?: number): Promise<SeatView> {
+    const { meta, pending, bots, version, state, log } = table;
     return {
       game: { id: meta.id, title: meta.title },
       seat,
@@ -192,6 +202,10 @@ export class Tables {
       options: pending?.seat === seat ? pending.options : [],
       result: state.result,
       view: await table.sandbox.view(state, seat),
+      events:
+        since === undefined
+          ? []
+          : log.filter((l) => l.version > since).map((l) => ({ version: l.version, events: eventsFor(l.events, seat) })),
     };
   }
 

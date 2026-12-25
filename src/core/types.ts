@@ -21,6 +21,31 @@ export interface Result {
   capped?: boolean;
 }
 
+/**
+ * Something that happened during a move, for display. Plain JSON.
+ * A piece that travels is `type: "move"` with `from` and `to`.
+ */
+export interface GameEvent {
+  type: string;
+  /** Who did it. */
+  seat?: Seat;
+  /** Zone names of the game, e.g. "deck" or "hand:1". */
+  from?: string;
+  to?: string;
+  [key: string]: unknown;
+}
+
+/** Fields of an event that only the listed seats may see. */
+export interface Secret {
+  seats: Seat[];
+  data: Record<string, unknown>;
+}
+
+export interface LoggedEvent {
+  event: GameEvent;
+  secret?: Secret;
+}
+
 /** The whole position. Plain JSON only, so it can be copied, stored and compared. */
 export interface State<D = unknown> {
   players: number;
@@ -28,6 +53,8 @@ export interface State<D = unknown> {
   rng: number;
   stack: Frame[];
   result: Result | null;
+  /** What happened during the latest move; never send it to a seat unfiltered (see `eventsFor`). */
+  events: LoggedEvent[];
   /** Game-specific data. */
   data: D;
 }
@@ -47,6 +74,8 @@ export interface Fx extends Random {
   push(...frames: Frame[]): void;
   /** Finishes the game and clears the stack. */
   end(result: Result): void;
+  /** Reports what happened. Everybody sees `event`; the seats of `secret` also get `secret.data`. */
+  emit(event: GameEvent, secret?: Secret): void;
 }
 
 // M is the move type: any plain JSON value.
