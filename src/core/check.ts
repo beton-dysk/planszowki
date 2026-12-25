@@ -25,10 +25,10 @@ function isPlainJson(value: unknown): boolean {
 
 function checkPosition(rules: Rules, state: State, seed: number): void {
   if (!isPlainJson(state)) fail("state is not plain JSON");
+  const before = JSON.stringify(state);
   const broken = rules.invariants(state);
   if (broken) fail(`invariant: ${broken}`);
 
-  const before = JSON.stringify(state);
   const decision = pending(rules, state);
   const options = JSON.stringify(decision?.options);
   for (let seat = 0; seat < state.players; seat++) {
