@@ -10,6 +10,11 @@ const FIELDS = {
 };
 const SOURCES = { user: "od Ciebie", suggested: "propozycja", assumed: "założenie", empty: "brak" };
 const KINDS = { questions: "czeka na odpowiedzi", scenarios: "czeka na ocenę scenariuszy", done: "gotowy" };
+const STAGES = {
+  write: "Pisanie zasad", types: "Sprawdzenie typów", games: "Losowe partie", tests: "Pisanie testów",
+  scenarios: "Scenariusze", bot: "Partie próbne", repair: "Naprawa", rewrite: "Pisanie od nowa",
+};
+const STATES = { start: "trwa…", ok: "✓ gotowe", failed: "✗ nieudane" };
 
 const main = document.getElementById("main");
 const errorBox = document.getElementById("error");
@@ -25,10 +30,10 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-async function api(path, { method, body } = {}) {
-  const headers = { authorization: `Bearer ${password}` };
+async function request(url, { method, body, auth = true } = {}) {
+  const headers = auth ? { authorization: `Bearer ${password}` } : {};
   if (body) headers["content-type"] = "application/json";
-  const res = await fetch(`/api/designs${path}`, {
+  const res = await fetch(url, {
     method: method ?? (body ? "POST" : "GET"),
     headers,
     body: body && JSON.stringify(body),
@@ -37,6 +42,9 @@ async function api(path, { method, body } = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || "Błąd serwera."), { status: res.status });
   return data;
 }
+
+const api = (path, options) => request(`/api/designs${path}`, options);
+const generated = (path, options) => request(`/api/generated${path}`, options);
 
 function fail(error) {
   if (error.status === 401) login();
@@ -258,6 +266,108 @@ function cardView({ fields, scenarios }) {
   );
 }
 
+/** The latest state of every step, oldest first. */
+function progressList(progress) {
+  const steps = new Map(progress.map((p) => [`${p.attempt}:${p.stage}`, p]));
+  return el(
+    "ul",
+    {},
+    ...[...steps.values()].map((p) =>
+      el(
+        "li",
+        {},
+        `Wersja ${p.attempt}, ${STAGES[p.stage] ?? p.stage}: ${STATES[p.status] ?? p.status}`,
+        ...(p.status === "failed" && p.message ? [el("p", { className: "detail" }, p.message)] : []),
+      ),
+    ),
+  );
+}
+
+/** Publishing puts the game in the public lobby; then this browser gets the first seat and bots the rest. */
+function playControls(game) {
+  const link = el("p", {});
+  const label = () => (game.published ? "Zagraj z botami" : "Opublikuj i zagraj z botami");
+  const play = button(label(), async () => {
+    if (!game.published) {
+      game = await generated(`/${game.id}/publish`, { method: "POST" });
+      play.textContent = label();
+    }
+    const bots = Array.from({ length: game.meta.players.min }, (_, seat) => seat > 0);
+    const table = await request("/api/tables", { body: { game: `g-${game.id}`, bots }, auth: false });
+    link.replaceChildren(el("a", { href: `/#s=${table.seats[0].token}` }, "Otwórz stół i graj →"));
+  });
+  const note = game.published ? "Gra jest na liście gier." : "Publikacja dodaje grę do publicznej listy gier.";
+  return [el("p", {}, note), play, link];
+}
+
+/** The generated game of a finished design: the button, then progress and the result. */
+function gameSection(current, designId) {
+  const box = el("section", {}, el("p", {}, "Wczytywanie…"));
+  const gone = () => current !== page || !box.isConnected;
+
+  const start = async () => show(await generated("", { body: { design: designId } }));
+
+  const show = (game) => {
+    if (gone()) return;
+    const title = el("h2", {}, "Gra");
+    if (!game) {
+      return box.replaceChildren(
+        title,
+        el("p", {}, "Model napisze kod gry i sprawdzi go testami. To trwa kilka minut."),
+        button("Wygeneruj grę", start),
+      );
+    }
+    const { inputTokens, outputTokens } = game.tokens;
+    const remove = button("Usuń tę grę", async () => {
+      if (!confirm("Usunąć tę wygenerowaną grę?")) return;
+      await generated(`/${game.id}`, { method: "DELETE" });
+      await load();
+    });
+    let result;
+    if (game.status === "generating") {
+      result = [el("p", { role: "status" }, "Generowanie trwa. Możesz zamknąć stronę i wrócić później.")];
+    } else if (game.status === "passed") {
+      result = [el("p", { role: "status" }, el("strong", {}, "Gra przeszła testy.")), ...playControls(game), remove];
+    } else {
+      result = [el("p", { role: "status", className: "failure" }, game.reason), button("Spróbuj ponownie", start), remove];
+    }
+    box.replaceChildren(
+      title,
+      ...result,
+      el("p", {}, `Razem tokenów: ${inputTokens + outputTokens}. ${tokens(game.tokens)}`),
+      progressList(game.progress),
+    );
+    if (game.status === "generating") setTimeout(() => poll(game.id), POLL_MS);
+  };
+
+  const poll = async (id) => {
+    if (gone()) return;
+    try {
+      const game = await generated(`/${id}`);
+      errorBox.textContent = "";
+      show(game);
+    } catch (error) {
+      if (gone()) return;
+      fail(error);
+      if (current === page && !(error.status < 500)) setTimeout(() => poll(id), POLL_MS);
+    }
+  };
+
+  /** Shows the newest game of this design. */
+  const load = async () => {
+    const { games } = await generated("");
+    const latest = games.find((g) => g.designId === designId);
+    show(latest ? await generated(`/${latest.id}`) : null);
+  };
+
+  load().catch((error) => {
+    if (gone()) return;
+    fail(error);
+    box.replaceChildren(button("Wczytaj grę ponownie", load));
+  });
+  return box;
+}
+
 async function designPage(current, id) {
   const { providers } = await api("/providers");
 
@@ -291,6 +401,7 @@ async function designPage(current, id) {
       el("label", {}, "Dostawca modelu: ", select),
       el("p", {}, tokens(design.tokens)),
       action,
+      ...(step?.kind === "done" ? [gameSection(current, design.id)] : []),
       ...(step ? [cardView(step.card)] : []),
     );
     if (busy) setTimeout(poll, POLL_MS);
