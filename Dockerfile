@@ -5,6 +5,7 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 COPY test ./test
+COPY scripts ./scripts
 RUN npm run build
 
 FROM node:24-alpine
@@ -22,7 +23,10 @@ ENV HOME=/home/node DISABLE_AUTOUPDATER=1
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist/src ./dist/src
-# The type gate checks generated rules against this source file.
+# Command line tools, e.g. to generate a game from a card with a chosen provider.
+COPY --from=build /app/dist/scripts ./dist/scripts
+# The type gate checks generated rules against this source file, and the generator
+# sends it to the model as the contract.
 COPY src/core/types.ts ./src/core/types.ts
 COPY web ./web
 COPY elicit ./elicit

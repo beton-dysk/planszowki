@@ -29,6 +29,8 @@ export type LlmErrorKind = "unavailable" | "timeout" | "failed" | "bad_reply";
 
 export class LlmError extends Error {
   readonly kind: LlmErrorKind;
+  /** Tokens the failed call still cost, when the provider reported them. */
+  usage: Usage = NO_USAGE;
 
   constructor(kind: LlmErrorKind, message: string) {
     super(message);
@@ -90,6 +92,7 @@ export function createProvider(options: {
         return { value, usage, model };
       } catch (error) {
         const known = error instanceof LlmError ? error : new LlmError("failed", `${name}: ${(error as Error).message}`);
+        known.usage = usage;
         record(known.kind);
         throw known;
       }

@@ -119,6 +119,35 @@ function describe(diagnostic: Diagnostic): string {
   return `${where}${line}TS${diagnostic.code} ${text}`;
 }
 
+/** Compiler options of the gate. */
+const OPTIONS = {
+  target: ScriptTarget.ES2023,
+  lib: ["es2023"],
+  types: [],
+  module: ModuleKind.ESNext,
+  moduleResolution: ModuleResolutionKind.Bundler,
+  strict: true,
+  noUncheckedIndexedAccess: true,
+  noUncheckedSideEffectImports: true,
+  verbatimModuleSyntax: true,
+  noEmit: true,
+};
+
+/** Parses the source on the sealed file system and hands over its syntax tree. It is never executed. */
+export async function inspectSource<T>(source: string, inspect: (file: SourceFile) => T): Promise<T> {
+  const api = new API({ fs: sealedFileSystem(new Map([[SOURCE_PATH, source]])), useCaseSensitiveFileNames: true });
+  try {
+    const snapshot = await api.createSnapshot({
+      createPrograms: [{ rootFiles: [SOURCE_PATH], compilerOptions: { ...OPTIONS, noLib: true } }],
+    });
+    const file = await snapshot.operation.createdPrograms![0]!.getSourceFile(SOURCE_PATH);
+    if (!file) throw new Error("the compiler did not load the source");
+    return inspect(file);
+  } finally {
+    await api.close();
+  }
+}
+
 /** Returns the first few problems as short lines; an empty list means the source passes. */
 export async function checkTypes(source: string): Promise<string[]> {
   if (source.length > MAX_SOURCE_LENGTH) return [`the source is longer than ${MAX_SOURCE_LENGTH} characters`];
@@ -132,18 +161,7 @@ export async function checkTypes(source: string): Promise<string[]> {
       createPrograms: [
         {
           rootFiles: [SOURCE_PATH],
-          compilerOptions: {
-            target: ScriptTarget.ES2023,
-            lib: ["es2023"],
-            types: [],
-            module: ModuleKind.ESNext,
-            moduleResolution: ModuleResolutionKind.Bundler,
-            strict: true,
-            noUncheckedIndexedAccess: true,
-            noUncheckedSideEffectImports: true,
-            verbatimModuleSyntax: true,
-            noEmit: true,
-          },
+          compilerOptions: OPTIONS,
         },
       ],
     });
