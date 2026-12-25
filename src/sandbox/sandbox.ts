@@ -7,10 +7,12 @@ import {
   RELEASE_SYNC,
   shouldInterruptAfterDeadline,
   type QuickJSContext,
+  type QuickJSHandle,
   type QuickJSRuntime,
 } from "quickjs-emscripten";
 import type { Pending } from "../core/core.js";
 import type { Meta, Seat, State } from "../core/types.js";
+import type { BotStep, SandboxFailure, ScenarioFailure } from "../gates/harness.js";
 
 const PAGE = 64 * 1024;
 const MIB = 1024 * 1024;
@@ -43,17 +45,24 @@ interface Live {
   memory: WebAssembly.Memory;
   runtime: QuickJSRuntime;
   context: QuickJSContext;
+  /** The value of the script, when it is a function; otherwise `__call` is looked up. */
+  entry?: QuickJSHandle;
 }
 
 export class Sandbox {
   readonly #script: string;
   readonly #limits: Limits;
+  readonly #onNote: ((note: string) => void) | undefined;
   #live: Live | undefined;
 
-  /** `script` comes from `bundleGame`. */
-  constructor(script: string, limits: Partial<Limits> = {}) {
+  /**
+   * `script` comes from `bundleGame` or `bundleSource`. With `onNote` the script finds a
+   * `__note(text)` function; the gates use it to learn where an aborted call was.
+   */
+  constructor(script: string, limits: Partial<Limits> = {}, onNote?: (note: string) => void) {
     this.#script = script;
     this.#limits = { ...DEFAULT_LIMITS, ...limits };
+    this.#onNote = onNote;
   }
 
   meta(): Promise<Meta> {
@@ -77,6 +86,21 @@ export class Sandbox {
     return this.#call("view", [state, seat]);
   }
 
+  /** Plays and checks one random game; only for scripts from `bundleSource`. */
+  check(players: number, seed: number, maxDecisions: number): Promise<SandboxFailure | null> {
+    return this.#call("check", [players, seed, maxDecisions]);
+  }
+
+  /** Runs the scenario test; only for scripts from `bundleSource` with a test. */
+  scenario(): Promise<ScenarioFailure | null> {
+    return this.#call("scenario", []);
+  }
+
+  /** Plays one decision of a bot game; only for scripts from `bundleSource`. */
+  botStep(state: State, botSeat: Seat, seed: number, playouts: number): Promise<BotStep> {
+    return this.#call("botStep", [state, botSeat, seed, playouts]);
+  }
+
   async #call<T>(op: string, args: unknown[]): Promise<T> {
     const json = JSON.stringify(args);
     if (!this.#live) {
@@ -87,7 +111,7 @@ export class Sandbox {
     const live = this.#live;
     const output = this.#guard(live, () => {
       const { context } = live;
-      using fn = context.getProp(context.global, "__call");
+      using fn = live.entry?.dup() ?? context.getProp(context.global, "__call");
       using opHandle = context.newString(op);
       using argsHandle = context.newString(json);
       using result = context.unwrapResult(context.callFunction(fn, context.undefined, opHandle, argsHandle));
@@ -104,8 +128,21 @@ export class Sandbox {
     const runtime = quickjs.newRuntime();
     runtime.setMemoryLimit(this.#limits.memoryBytes);
     runtime.setMaxStackSize(this.#limits.stackBytes);
-    const live = { memory, runtime, context: runtime.newContext() };
-    this.#guard(live, () => live.context.unwrapResult(live.context.evalCode(this.#script)).dispose());
+    const live: Live = { memory, runtime, context: runtime.newContext() };
+    const onNote = this.#onNote;
+    if (onNote) {
+      const { context } = live;
+      // A block body: a value returned here would reach the guest as an error.
+      using note = context.newFunction("__note", (text) => {
+        onNote(context.getString(text).slice(0, 80));
+      });
+      context.setProp(context.global, "__note", note);
+    }
+    this.#guard(live, () => {
+      const value = live.context.unwrapResult(live.context.evalCode(this.#script));
+      if (live.context.typeof(value) === "function") live.entry = value;
+      else value.dispose();
+    });
     return live;
   }
 
