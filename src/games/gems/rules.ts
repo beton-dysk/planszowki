@@ -146,26 +146,35 @@ function describe(card: number): string {
   return `witraż poziomu ${tier + 1} (zniżka: ${NAMES[bonus]}, punkty: ${points}, koszt: ${price.join(", ")})`;
 }
 
-function transfer(data: Data, p: Player, token: Token, amount: number): void {
+/** Moves tokens from the bank to the seat; a negative amount gives them back. */
+function transfer(data: Data, seat: Seat, token: Token, amount: number, fx: Fx): void {
+  if (!amount) return;
   data.bank[token] -= amount;
-  p.tokens[token] += amount;
+  data.players[seat]!.tokens[token] += amount;
+  const mine = `tokens:${seat}`;
+  const [from, to] = amount > 0 ? ["bank", mine] : [mine, "bank"];
+  fx.emit({ type: "move", seat, from, to, token, count: Math.abs(amount) });
 }
 
 /** Takes a card off the market and deals a new one in its place. False if it was not there. */
-function takeFromMarket(data: Data, card: number): boolean {
+function takeFromMarket(data: Data, seat: Seat, card: number, to: string, fx: Fx): boolean {
   const tier = CARDS[card]!.tier;
   const row = data.market[tier]!;
   const i = row.indexOf(card);
   if (i < 0) return false;
+  fx.emit({ type: "move", seat, from: `market:${tier}`, to, card });
   const next = data.decks[tier]!.pop();
   if (next === undefined) row.splice(i, 1);
-  else row[i] = next;
+  else {
+    row[i] = next;
+    fx.emit({ type: "move", from: `deck:${tier}`, to: `market:${tier}`, card: next });
+  }
   return true;
 }
 
-function reserve(data: Data, p: Player, card: number, secret: boolean): void {
-  p.reserved.push({ id: card, secret });
-  if (data.bank.gold) transfer(data, p, "gold", 1);
+function reserve(data: Data, seat: Seat, card: number, secret: boolean, fx: Fx): void {
+  data.players[seat]!.reserved.push({ id: card, secret });
+  if (data.bank.gold) transfer(data, seat, "gold", 1, fx);
 }
 
 function turnOptions(data: Data, p: Player): Move[] {
@@ -235,19 +244,28 @@ export const rules: Rules<Data, Move> = {
         const data = s.data;
         const seat = f.seat!;
         const p = playerAt(s, seat);
-        if (move.type === "take") move.colors.forEach((c) => transfer(data, p, c, 1));
-        if (move.type === "takeTwo") transfer(data, p, move.color, 2);
+        if (move.type === "take") move.colors.forEach((c) => transfer(data, seat, c, 1, fx));
+        if (move.type === "takeTwo") transfer(data, seat, move.color, 2, fx);
         if (move.type === "buy") {
           const pay = payment(p, move.card)!;
-          for (const token of TOKENS) transfer(data, p, token, -pay[token]);
-          if (!takeFromMarket(data, move.card)) p.reserved = p.reserved.filter((r) => r.id !== move.card);
+          for (const token of TOKENS) transfer(data, seat, token, -pay[token], fx);
+          if (!takeFromMarket(data, seat, move.card, `cards:${seat}`, fx)) {
+            p.reserved = p.reserved.filter((r) => r.id !== move.card);
+            fx.emit({ type: "move", seat, from: `reserve:${seat}`, to: `cards:${seat}`, card: move.card });
+          }
           p.cards.push(move.card);
         }
         if (move.type === "reserve") {
-          takeFromMarket(data, move.card);
-          reserve(data, p, move.card, false);
+          takeFromMarket(data, seat, move.card, `reserve:${seat}`, fx);
+          reserve(data, seat, move.card, false, fx);
         }
-        if (move.type === "reserveBlind") reserve(data, p, data.decks[move.tier]!.pop()!, true);
+        if (move.type === "reserveBlind") {
+          const card = data.decks[move.tier]!.pop()!;
+          const event = { type: "move", seat, from: `deck:${move.tier}`, to: `reserve:${seat}` };
+          fx.emit(event, { seats: [seat], data: { card } });
+          reserve(data, seat, card, true, fx);
+        }
+        if (move.type === "pass") fx.emit({ type: "pass", seat });
         fx.push({ kind: "discard", seat }, { kind: "patron", seat }, { kind: "next", seat });
       },
     },
@@ -259,7 +277,7 @@ export const rules: Rules<Data, Move> = {
       },
       apply(s, f, move, fx) {
         if (move.type !== "discard") return;
-        transfer(s.data, playerAt(s, f.seat!), move.token, -1);
+        transfer(s.data, f.seat!, move.token, -1, fx);
         fx.push({ kind: "discard", seat: f.seat! });
       },
     },
@@ -271,8 +289,9 @@ export const rules: Rules<Data, Move> = {
           .filter((i) => COLORS.every((c) => discount(p, c) >= (PATRONS[i]!.need[c] ?? 0)))
           .map((patron) => ({ type: "patron", patron, label: `Przyjmij mecenasa: ${PATRONS[patron]!.name}` }));
       },
-      apply(s, f, move) {
+      apply(s, f, move, fx) {
         if (move.type !== "patron") return;
+        fx.emit({ type: "move", seat: f.seat!, from: "patrons", to: `patrons:${f.seat}`, patron: move.patron });
         s.data.patrons.splice(s.data.patrons.indexOf(move.patron), 1);
         playerAt(s, f.seat!).patrons.push(move.patron);
       },

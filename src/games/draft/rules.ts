@@ -54,8 +54,10 @@ export const rules: Rules<Data, Move> = {
   frames: {
     pick: {
       options: (s, f) => s.data.hands[f.seat!]!.map((card) => ({ card, label: `Weź: ${COLORS[card % COLORS.length]}` })),
-      apply(s, f, move) {
-        s.data.picks[f.seat!] = move.card;
+      apply(s, f, move, fx) {
+        const seat = f.seat!;
+        s.data.picks[seat] = move.card;
+        fx.emit({ type: "move", seat, from: `hand:${seat}`, to: `pick:${seat}` }, { seats: [seat], data: { card: move.card } });
       },
     },
     reveal: {
@@ -64,10 +66,16 @@ export const rules: Rules<Data, Move> = {
         picks.forEach((card, seat) => {
           hands[seat]!.splice(hands[seat]!.indexOf(card!), 1);
           taken[seat]!.push(card!);
+          fx.emit({ type: "move", seat, from: `pick:${seat}`, to: `taken:${seat}`, card });
         });
         s.data.picks = picks.map(() => null);
         s.data.hands = hands.map((_, i) => hands[(i + s.players - 1) % s.players]!);
         s.data.turn++;
+        s.data.hands.forEach((cards, seat) => {
+          const from = (seat + s.players - 1) % s.players;
+          // Only the receiver sees what arrives.
+          fx.emit({ type: "move", from: `hand:${from}`, to: `hand:${seat}` }, { seats: [seat], data: { cards } });
+        });
         if (s.data.turn < HAND) return fx.push(...round(s.players));
         const scores = taken.map(score);
         const best = Math.max(...scores);

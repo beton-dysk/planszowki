@@ -2,12 +2,13 @@ import { readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DesignApi, MAX_DESIGN_BODY_BYTES } from "./design-api.js";
 import { TableError, Tables } from "./tables.js";
 
 // Resolved from the compiled file (dist/src/server.js).
 const DEFAULT_WEB_DIR = fileURLToPath(new URL("../../web", import.meta.url));
 
-/** Request bodies are a game id and a few seats, or one move. */
+/** Table request bodies are a game id and a few seats, or one move. */
 const MAX_BODY_BYTES = 1024;
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -39,16 +40,16 @@ function sendJson(res: ServerResponse, status: number, value: unknown): void {
   send(res, status, "application/json; charset=utf-8", JSON.stringify(value));
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   if (!req.headers["content-type"]?.startsWith("application/json")) throw new TableError(415, "Oczekiwano JSON.");
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
     // The rest is read and thrown away, so that the client gets the reply.
-    if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+    if (size <= limit) chunks.push(chunk);
   }
-  if (size > MAX_BODY_BYTES) throw new TableError(413, "Za duże żądanie.");
+  if (size > limit) throw new TableError(413, "Za duże żądanie.");
   try {
     const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (typeof value === "object" && value !== null) return value as Record<string, unknown>;
@@ -101,12 +102,16 @@ async function readStatic(root: string, path: string): Promise<{ file: string; b
   }
 }
 
-export function createApp(webDir: string = DEFAULT_WEB_DIR, tables = new Tables()): Server {
+export function createApp(webDir: string = DEFAULT_WEB_DIR, tables = new Tables(), designs = new DesignApi()): Server {
   return createServer(async (req, res) => {
     const path = (req.url ?? "/").split("?", 1)[0] ?? "/";
     if (path.startsWith("/api/")) {
       try {
-        if (!(await api(tables, path, req, res))) sendJson(res, 404, { error: "Nie znaleziono" });
+        if (path === "/api/designs" || path.startsWith("/api/designs/")) {
+          const reply = await designs.handle(path, req, () => readJson(req, MAX_DESIGN_BODY_BYTES));
+          if (reply) return sendJson(res, reply.status, reply.body);
+        } else if (await api(tables, path, req, res)) return;
+        sendJson(res, 404, { error: "Nie znaleziono" });
       } catch (error) {
         if (error instanceof TableError) return sendJson(res, error.status, { error: error.message });
         // Details of a broken game could reveal hidden data: log them, do not send them.

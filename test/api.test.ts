@@ -91,6 +91,25 @@ test("a seat never receives another seat's hidden data", async () => {
   assert.ok(!JSON.stringify(after).includes(hands[0]!.join(",")));
 });
 
+test("a seat never receives another seat's hidden data through events", async () => {
+  const [first, second] = (await seats("draft", [false, false])) as [string, string];
+  const card = (await seat(first)).options[0] as { card: number };
+  const reply = await call("/api/seat/move", { token: first, body: { version: 0, index: 0 } });
+  const pick = { type: "move", seat: 0, from: "hand:0", to: "pick:0" };
+  assert.deepEqual(reply.json.events, [{ version: 1, events: [{ ...pick, card: card.card }] }]);
+
+  const theirs = (await call("/api/seat?since=0", { token: second })).json;
+  assert.deepEqual(theirs.events, [{ version: 1, events: [pick] }]);
+  assert.deepEqual((await seat(second)).events, [], "no events without `since`");
+
+  // The second pick reveals both cards; the hands then move on and only the receiver sees them.
+  const done = (await call("/api/seat/move", { token: second, body: { version: 1, index: 0 } })).json;
+  const [last] = done.events;
+  assert.equal(last.version, 2);
+  const passed = last.events.filter((e: { to: string }) => e.to.startsWith("hand:"));
+  assert.deepEqual(passed.map((e: object) => "cards" in e), [false, true]);
+});
+
 test("bad requests are rejected", async () => {
   const [token] = await seats("trade", [false, false]);
   const create = async (body: unknown) => (await call("/api/tables", { body })).status;

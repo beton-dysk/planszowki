@@ -51,8 +51,9 @@ export const rules: Rules<Data, Move> = {
         ),
       ],
       apply(s, f, { give, want }, fx) {
-        if (give === undefined || want === undefined) return;
         const seat = f.seat!;
+        if (give === undefined || want === undefined) return fx.emit({ type: "pass", seat });
+        fx.emit({ type: "offer", seat, give, want });
         s.data.offer = { seat, give, want, accepted: [] };
         prove(s.data.known[seat]!, give);
         const others = Array.from({ length: s.players - 1 }, (_, i) => (seat + i + 1) % s.players);
@@ -65,7 +66,8 @@ export const rules: Rules<Data, Move> = {
         { label: "Odmów", accept: false },
         ...(s.data.hands[f.seat!]![s.data.offer!.want] ? [{ label: "Przyjmij ofertę", accept: true }] : []),
       ],
-      apply(s, f, move) {
+      apply(s, f, move, fx) {
+        fx.emit({ type: "answer", seat: f.seat!, accept: !!move.accept });
         if (!move.accept) return;
         s.data.offer!.accepted.push(f.seat!);
         prove(s.data.known[f.seat!]!, s.data.offer!.want);
@@ -79,9 +81,12 @@ export const rules: Rules<Data, Move> = {
               ...s.data.offer!.accepted.map((partner) => ({ label: `Wymień z graczem ${partner + 1}`, partner })),
             ]
           : [],
-      apply(s, f, { partner }) {
-        if (partner === undefined) return;
+      apply(s, f, { partner }, fx) {
+        if (partner === undefined) return fx.emit({ type: "withdraw", seat: f.seat! });
         const { give, want } = s.data.offer!;
+        const [mine, theirs] = [`hand:${f.seat}`, `hand:${partner}`];
+        fx.emit({ type: "move", seat: f.seat!, from: mine, to: theirs, good: give });
+        fx.emit({ type: "move", seat: partner, from: theirs, to: mine, good: want });
         for (const table of [s.data.hands, s.data.known]) {
           const mine = table[f.seat!]!;
           const theirs = table[partner]!;
