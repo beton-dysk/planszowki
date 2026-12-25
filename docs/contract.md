@@ -96,7 +96,7 @@ export const scenario: ScenarioTest = (t) => {
 
 ## Table API
 
-`GET /api/seat?since=<version>` and `POST /api/seat/move` answer with `events: [{ version, events }]`: what this seat may see of each move after `since` (for a move: after the version it was played at, bot replies included). Without `since` the list is empty. A table remembers the last 100 moves.
+`GET /api/seat?since=<version>` and `POST /api/seat/move` answer with `events: [{ version, events }]`: what this seat may see of each move after `since` (for a move: after the version it was played at, bot replies included). Without `since` the list is empty. A table remembers the last 1000 moves; `since=-1` returns all of them.
 
 ## Checks (`src/core/check.ts`)
 

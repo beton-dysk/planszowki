@@ -263,7 +263,8 @@ async function table(current, token) {
   const poll = async () => {
     if (current !== page) return;
     try {
-      const data = await api(`/api/seat${version === undefined ? "" : `?since=${version}`}`, { token });
+      // The first request asks for every move so far, for the log.
+      const data = await api(`/api/seat?since=${version ?? -1}`, { token });
       if (data) await show(data);
     } catch (error) {
       if (current !== page) return;
