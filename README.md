@@ -18,6 +18,24 @@ Created from **beton-dysk/nas-app-template**: a Node + TypeScript server wired i
 | OpenAI | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-5.4-mini`) |
 | DeepSeek | `DEEPSEEK_API_KEY` | `DEEPSEEK_MODEL` (`deepseek-v4-flash`) |
 
+## Design API
+
+The interview over HTTP, under `/api/designs`. Every route needs `Authorization: Bearer <GENERATE_PASSWORD>`; without the variable all of them answer 503. Use an ASCII password. Five wrong passwords from one client (or 50 in total) within 15 minutes lock it out. Playing tables needs no password.
+
+| Route | Body | Effect |
+|---|---|---|
+| `GET /api/designs/providers` | | Providers and whether their keys are set. |
+| `GET /api/designs` | | Saved designs with title and token totals. |
+| `POST /api/designs` | `{"provider"?}` | New design (at most 50). |
+| `GET /api/designs/:id` | | Card, next step, token totals, `busy`, `error`. |
+| `DELETE /api/designs/:id` | | Removes a design. |
+| `POST /api/designs/:id/provider` | `{"provider"}` | Changes the model provider. |
+| `POST /api/designs/:id/description` | `{"description"}` | Drafts the card (at most 8000 characters). |
+| `POST /api/designs/:id/answers` | `{"answers": []}` | One string per pending question; blank accepts the default. |
+| `POST /api/designs/:id/scenarios` | `{"verdicts": [{"id", "correction"?}]}` | Confirms or corrects scenarios. |
+
+The last three answer 202 and call the model in the background: read the design until `busy` is false. After a failure `error` is set and the same request can be sent again. Designs are JSON files in `DATA_DIR/designs` (on the NAS: `ops/<app>/data/`).
+
 ## Create a new project from this template
 
 Use `/lab:new-project <name> "<description>"` in Claude Code, or `lab new-project` from the stacks repository. It creates the repository from this template and replaces the APP_NAME / DESCRIPTION placeholders. Then it deploys to `https://<name>.osabosa.pl`.
