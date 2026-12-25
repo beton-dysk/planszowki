@@ -9,7 +9,7 @@ import type { DesignApi, Reply } from "./design-api.js";
 import type { GameCard } from "./elicit/card.js";
 import { workerRunners } from "./gates/in-worker.js";
 import { generateGame, type GenerateOptions } from "./generate/generate.js";
-import { consoleLog } from "./llm/log.js";
+import { consoleLog, type CallLog } from "./llm/log.js";
 import type { Provider } from "./llm/provider.js";
 import { GameStore, type GeneratedGame } from "./store.js";
 import { TableError } from "./tables.js";
@@ -52,7 +52,7 @@ export class GenerateApi {
     this.games.save(game);
   }
 
-  async #run(game: GeneratedGame, provider: Provider, card: GameCard): Promise<void> {
+  async #run(game: GeneratedGame, provider: Provider, card: GameCard, calls: () => number): Promise<void> {
     try {
       const result = await generateGame(provider, card, {
         ...this.#settings,
@@ -60,12 +60,12 @@ export class GenerateApi {
         onProgress: (progress) => {
           game.progress.push(progress);
           if (game.progress.length > MAX_PROGRESS) game.progress.shift();
-          game.tokens = { ...progress.usage, calls: game.tokens.calls };
+          game.tokens = { ...progress.usage, calls: calls() };
           this.#save(game);
         },
       });
-      const { attempts, repairs, rewrites, calls, usage } = result;
-      game.tokens = { ...usage, calls };
+      const { attempts, repairs, rewrites, usage } = result;
+      game.tokens = { ...usage, calls: result.calls };
       game.source = result.source;
       game.report = {
         attempts,
@@ -106,7 +106,13 @@ export class GenerateApi {
       throw new TableError(409, "Osiągnięto limit gier. Usuń którąś z zapisanych.");
     }
     const name = body.provider ?? preferred;
-    const provider = this.#designs.provider(name, consoleLog, MODEL_TIMEOUT_MS);
+    // Counted as the calls end: progress reports carry tokens only.
+    let calls = 0;
+    const count: CallLog = (record) => {
+      consoleLog(record);
+      calls++;
+    };
+    const provider = this.#designs.provider(name, count, MODEL_TIMEOUT_MS);
     const at = new Date().toISOString();
     const game: GeneratedGame = {
       id: randomUUID(),
@@ -128,7 +134,7 @@ export class GenerateApi {
     this.games.save(game);
     this.#running = game.id;
     const reply: Reply = { status: 202, body: structuredClone(game) };
-    void this.#run(game, provider, step.card);
+    void this.#run(game, provider, step.card, () => calls);
     return reply;
   }
 
