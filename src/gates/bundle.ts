@@ -82,16 +82,25 @@ function bundleRuntime(): Promise<string> {
 
 /**
  * Returns a script for `Sandbox`, with the same operations as `bundleGame` gives
- * plus `check`. Only evaluate it inside the sandbox, never in Node.
+ * plus `check` and `botStep`. With `test`, the source of a scenario test, it also has
+ * `scenario`. Only evaluate it inside the sandbox, never in Node.
  */
-export async function bundleSource(source: string): Promise<string> {
+export async function bundleSource(source: string, test?: string): Promise<string> {
+  const modules = [await moduleOf(source)];
+  if (test !== undefined) modules.push(await moduleOf(test));
+  // The value of the last statement is the function that `Sandbox` calls.
+  return `${await bundleRuntime()}
+__lab(${modules.join(", ")});
+`;
+}
+
+/** An untrusted source as a function that runs it and returns its exports. */
+async function moduleOf(source: string): Promise<string> {
   if (Buffer.byteLength(source) > MAX_SOURCE_BYTES) throw new BundleError(`source is over ${MAX_SOURCE_BYTES} bytes`);
   const code = await transpile(source);
   if (Buffer.byteLength(code) > MAX_SCRIPT_BYTES) throw new BundleError(`compiled source is over ${MAX_SCRIPT_BYTES} bytes`);
   // `require` only ever serves the types module, which is empty at run time.
-  // The value of the last statement is the function that `Sandbox` calls.
-  return `${await bundleRuntime()}
-__lab(function () {
+  return `function () {
 "use strict";
 var module = { exports: {} }, exports = module.exports;
 var require = function (path) {
@@ -100,6 +109,5 @@ var require = function (path) {
 };
 ${code}
 return module.exports;
-});
-`;
+}`;
 }

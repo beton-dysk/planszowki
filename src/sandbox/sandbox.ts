@@ -12,7 +12,7 @@ import {
 } from "quickjs-emscripten";
 import type { Pending } from "../core/core.js";
 import type { Meta, Seat, State } from "../core/types.js";
-import type { SandboxFailure } from "../gates/harness.js";
+import type { BotStep, SandboxFailure, ScenarioFailure } from "../gates/harness.js";
 
 const PAGE = 64 * 1024;
 const MIB = 1024 * 1024;
@@ -89,6 +89,16 @@ export class Sandbox {
   /** Plays and checks one random game; only for scripts from `bundleSource`. */
   check(players: number, seed: number, maxDecisions: number): Promise<SandboxFailure | null> {
     return this.#call("check", [players, seed, maxDecisions]);
+  }
+
+  /** Runs the scenario test; only for scripts from `bundleSource` with a test. */
+  scenario(): Promise<ScenarioFailure | null> {
+    return this.#call("scenario", []);
+  }
+
+  /** Plays one decision of a bot game; only for scripts from `bundleSource`. */
+  botStep(state: State, botSeat: Seat, seed: number, playouts: number): Promise<BotStep> {
+    return this.#call("botStep", [state, botSeat, seed, playouts]);
   }
 
   async #call<T>(op: string, args: unknown[]): Promise<T> {
