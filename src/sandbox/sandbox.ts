@@ -10,7 +10,7 @@ import {
   type QuickJSRuntime,
 } from "quickjs-emscripten";
 import type { Pending } from "../core/core.js";
-import type { Seat, State } from "../core/types.js";
+import type { Meta, Seat, State } from "../core/types.js";
 
 const PAGE = 64 * 1024;
 const MIB = 1024 * 1024;
@@ -54,6 +54,10 @@ export class Sandbox {
   constructor(script: string, limits: Partial<Limits> = {}) {
     this.#script = script;
     this.#limits = { ...DEFAULT_LIMITS, ...limits };
+  }
+
+  meta(): Promise<Meta> {
+    return this.#call("meta", []);
   }
 
   create<D = unknown>(players: number, seed: number): Promise<State<D>> {

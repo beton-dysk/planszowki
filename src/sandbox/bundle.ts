@@ -16,6 +16,7 @@ export async function bundleGame(id: string): Promise<string> {
         import { apply, create, pending } from "./core/core.js";
         import { rules } from "./games/${id}/rules.js";
         const ops = {
+          meta: () => rules.meta,
           create: (players, seed) => create(rules, players, seed),
           pending: (state) => pending(rules, state),
           apply: (state, index) => apply(rules, state, index),
