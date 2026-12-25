@@ -1,0 +1,15 @@
+[
+  { "id": "summary", "check": "filled", "field": "summary", "hint": "O czym jest gra i co gracze w niej robią?" },
+  { "id": "players", "check": "filled", "field": "players", "hint": "Dla ilu graczy jest gra (najmniej i najwięcej)?" },
+  { "id": "components", "check": "minItems", "field": "components", "min": 1, "hint": "Z jakich elementów składa się gra (karty, żetony, plansza, kości) i ile ich jest, także zależnie od liczby graczy?" },
+  { "id": "setup", "check": "minItems", "field": "setup", "min": 1, "hint": "Jak przygotować grę: co leży na stole, co dostaje każdy gracz i kto zaczyna?" },
+  { "id": "turn", "check": "minItems", "field": "turn", "min": 1, "hint": "Jak przebiega tura: w jakiej kolejności grają gracze i jakie kroki ma ruch?" },
+  { "id": "actions", "check": "minItems", "field": "actions", "min": 1, "hint": "Jakie akcje może wykonać gracz, ile to kosztuje, co daje i kiedy wolno to zrobić?" },
+  { "id": "end", "check": "filled", "field": "end", "hint": "Kiedy gra się kończy i czy dogrywa się rundę do końca?" },
+  { "id": "scoring", "check": "filled", "field": "scoring", "hint": "Za co są punkty i kto wygrywa?" },
+  { "id": "tieBreak", "check": "filled", "field": "tieBreak", "hint": "Co rozstrzyga remis?" },
+  { "id": "hidden", "check": "filled", "field": "hidden", "hint": "Co jest zakryte: czego nie widzą inni gracze albo nikt? Jeśli nic, to też odpowiedź." },
+  { "id": "edgeCases", "check": "minItems", "field": "edgeCases", "min": 1, "hint": "Co się dzieje w nietypowych sytuacjach: skończyły się karty lub żetony, gracz nie ma ruchu, przekroczył limit?" },
+  { "id": "scenarios", "check": "confirmedScenarios", "min": 3, "hint": "Potwierdź przykładowe sytuacje z gry: stan przed ruchem, ruch i jego skutek." },
+  { "id": "title", "check": "filled", "field": "title", "hint": "Jak nazywa się gra?" }
+]

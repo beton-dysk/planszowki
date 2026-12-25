@@ -1,0 +1,106 @@
+{
+  "fields": {
+    "title": { "value": "Cech Witrażystów", "source": "user" },
+    "summary": {
+      "value": "Zbieraj pigmenty, kupuj witraże dające stałe zniżki i zdobywaj przychylność mecenasów. Gra do 15 punktów.",
+      "source": "user"
+    },
+    "players": { "value": { "min": 2, "max": 4 }, "source": "user" },
+    "components": {
+      "value": [
+        { "name": "żetony pigmentów", "details": "5 kolorów: cynober, lazuryt, malachit, ochra, sadza; po 4, 5 lub 7 z każdego koloru dla 2, 3 lub 4 graczy" },
+        { "name": "płynne złoto", "details": "5 żetonów zastępujących dowolny kolor" },
+        { "name": "karty witraży", "details": "75 kart na 3 poziomach (35, 25, 15); każda ma koszt, zniżkę w jednym kolorze i 0–5 punktów" },
+        { "name": "mecenasi", "details": "10 płytek po 3 punkty, każda z wymaganymi zniżkami" }
+      ],
+      "source": "user"
+    },
+    "setup": {
+      "value": [
+        "Potasuj osobno talie 3 poziomów i odkryj po 4 karty z każdej.",
+        "Połóż w banku żetony zależnie od liczby graczy i 5 sztuk płynnego złota.",
+        "Wylosuj mecenasów: o jednego więcej niż graczy.",
+        "Gracze zaczynają bez żetonów i kart; zaczyna pierwszy gracz."
+      ],
+      "source": "user"
+    },
+    "turn": {
+      "value": [
+        "Gracze wykonują tury po kolei.",
+        "Gracz wykonuje dokładnie jedną akcję.",
+        "Jeśli ma więcej niż 10 żetonów, odrzuca po jednym, aż zostanie 10.",
+        "Jeśli jego zniżki spełniają wymagania mecenasa, przyjmuje jednego."
+      ],
+      "source": "user"
+    },
+    "actions": {
+      "value": [
+        { "name": "Weź 3 różne", "rules": "Weź po jednym żetonie z 3 różnych kolorów; jeśli w banku są mniej niż 3 kolory, po jednym z każdego dostępnego. Złota nie można brać." },
+        { "name": "Weź 2 takie same", "rules": "Weź 2 żetony jednego koloru, jeśli w banku są co najmniej 4." },
+        { "name": "Kup witraż", "rules": "Kup odkrytą lub zarezerwowaną kartę. Zapłać koszt pomniejszony o zniżki; brakujące żetony zastępuje płynne złoto. Wydane żetony wracają do banku." },
+        { "name": "Zarezerwuj", "rules": "Weź odkrytą kartę albo w ciemno wierzch talii do rezerwy (najwyżej 3 karty) i weź 1 płynne złoto, jeśli jest w banku." },
+        { "name": "Pasuj", "rules": "Tylko gdy nie ma żadnej innej akcji." }
+      ],
+      "source": "user"
+    },
+    "end": {
+      "value": "Gdy ktoś ma co najmniej 15 punktów, dogrywa się rundę do ostatniego gracza. Gra kończy się też po 400 turach.",
+      "source": "user"
+    },
+    "scoring": { "value": "Sumują się punkty z kupionych witraży i mecenasów. Wygrywa najwięcej punktów.", "source": "user" },
+    "tieBreak": { "value": "Przy remisie wygrywa gracz z mniejszą liczbą kupionych witraży; dalej remis jest wspólnym zwycięstwem.", "source": "user" },
+    "hidden": {
+      "value": [
+        "Kolejność kart w taliach nie jest znana nikomu.",
+        "Kartę zarezerwowaną w ciemno widzi tylko właściciel; inni widzą jej poziom."
+      ],
+      "source": "user"
+    },
+    "edgeCases": {
+      "value": [
+        { "situation": "Skończyła się talia poziomu.", "ruling": "Puste miejsce na stole nie jest uzupełniane." },
+        { "situation": "W banku nie ma płynnego złota przy rezerwacji.", "ruling": "Kartę można zarezerwować, ale bez złota." },
+        { "situation": "Gracz spełnia wymagania kilku mecenasów.", "ruling": "Wybiera jednego; kolejnego może przyjąć w następnej turze." }
+      ],
+      "source": "user"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "take-two",
+      "name": "Dwa takie same tylko przy pełnym stosie",
+      "given": "W banku są 3 żetony lazurytu.",
+      "when": "Gracz chce wziąć 2 żetony lazurytu.",
+      "then": "Ten ruch nie jest dostępny.",
+      "confirmed": true,
+      "source": "user"
+    },
+    {
+      "id": "gold-pays",
+      "name": "Złoto uzupełnia koszt",
+      "given": "Gracz bez zniżek ma 2 żetony ochry i 1 płynne złoto; na stole leży witraż o koszcie 3 ochry.",
+      "when": "Gracz kupuje ten witraż.",
+      "then": "Oddaje do banku 2 żetony ochry i 1 złoto, a witraż trafia do niego.",
+      "confirmed": true,
+      "source": "user"
+    },
+    {
+      "id": "token-limit",
+      "name": "Limit 10 żetonów",
+      "given": "Gracz ma 9 żetonów.",
+      "when": "Bierze 3 różne żetony.",
+      "then": "Musi odrzucić 2 żetony, zanim turę zacznie następny gracz.",
+      "confirmed": true,
+      "source": "user"
+    },
+    {
+      "id": "finish-round",
+      "name": "Dogrywanie rundy",
+      "given": "W grze dla 2 graczy pierwszy gracz zdobywa piętnasty punkt.",
+      "when": "Kończy swoją turę.",
+      "then": "Drugi gracz wykonuje jeszcze jedną turę i dopiero wtedy gra się kończy.",
+      "confirmed": true,
+      "source": "user"
+    }
+  ]
+}
