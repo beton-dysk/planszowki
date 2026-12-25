@@ -1,7 +1,9 @@
 // Game engine: a stack of named steps over plain-JSON state with a seeded RNG.
-import type { Frame, Fx, Random, Rules, Seat, State } from "./types.js";
+import type { Frame, Fx, GameEvent, LoggedEvent, Random, Rules, Seat, State } from "./types.js";
 
 const MAX_AUTO_STEPS = 10_000;
+/** Per move; tables keep events in memory. */
+const MAX_EVENTS = 200;
 
 /** Mulberry32 over `holder.rng`, so the RNG position is part of the holder. */
 function randomOn(holder: { rng: number }): Random {
@@ -41,6 +43,11 @@ function fxFor(state: State): Fx {
       state.result = result;
       state.stack.length = 0;
     },
+    emit(event, secret) {
+      if (state.events.length >= MAX_EVENTS) throw new Error(`more than ${MAX_EVENTS} events in one move`);
+      // A copy, so that later changes of the game data do not rewrite the past.
+      state.events.push(clone(secret ? { event, secret } : { event }));
+    },
   };
 }
 
@@ -73,9 +80,12 @@ export function create<D>(rules: Rules<D>, players: number, seed: number): State
   if (!Number.isInteger(players) || players < min || players > max) {
     throw new Error(`${rules.meta.id} needs ${min}-${max} players, got ${players}`);
   }
-  const state: State<D> = { players, rng: seed | 0, stack: [], result: null, data: undefined as D };
+  const state: State<D> = { players, rng: seed | 0, stack: [], result: null, events: [], data: undefined as D };
   state.data = rules.setup(players, fxFor(state));
-  return advance(rules, state);
+  advance(rules, state);
+  // Only moves report events.
+  state.events = [];
+  return state;
 }
 
 export interface Pending<M> {
@@ -102,6 +112,7 @@ export function apply<D>(rules: Rules<D>, state: State<D>, index: number): State
   const { frame, step } = top(rules, state);
   if (!("options" in step)) throw new Error(`not a decision step: ${frame.kind}`);
   state.stack.pop();
+  state.events = [];
   step.apply(state, frame, move, fxFor(state));
   return advance(rules, state);
 }
@@ -113,7 +124,14 @@ export function apply<D>(rules: Rules<D>, state: State<D>, index: number): State
 export function determinize<D>(rules: Rules<D>, state: State<D>, seat: Seat, seed: number): State<D> {
   const copy = clone(state);
   const random = createRandom(seed);
+  // Past events may hold secrets of other seats.
+  copy.events = [];
   copy.rng = random.int(0x7fffffff);
   rules.determinize(copy, seat, random);
   return copy;
+}
+
+/** The events as one seat may see them. */
+export function eventsFor(events: readonly LoggedEvent[], seat: Seat): GameEvent[] {
+  return events.map(({ event, secret }) => (secret?.seats.includes(seat) ? { ...event, ...secret.data } : event));
 }

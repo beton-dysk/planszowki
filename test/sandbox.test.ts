@@ -10,7 +10,7 @@ const games = await discoverGames();
 
 /** A script whose `view(state, seat)` runs `body`. */
 const script = (body: string) => `globalThis.__call = (op, args) => { const [state, seat] = JSON.parse(args); ${body} };`;
-const state = { players: 2, rng: 1, stack: [], result: null, data: null };
+const state = { players: 2, rng: 1, stack: [], result: null, events: [], data: null };
 
 for (const game of games) {
   test(`${game.meta.id} plays to the end through the sandbox, like outside it`, async () => {
