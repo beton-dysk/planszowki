@@ -1,7 +1,10 @@
 // The lobby at "/" and one seat at "/#s=<secret>". Game data only goes in through textContent.
+import { mark, replay } from "./animate.js";
 import { el, optionLabel, renderTable, tree } from "./render.js";
 
 const POLL_MS = 2000;
+/** Sentences the log keeps. */
+const LOG_LINES = 8;
 
 const main = document.getElementById("main");
 const errorBox = document.getElementById("error");
@@ -78,8 +81,11 @@ function gameCard(game) {
   );
 }
 
-function status({ seat, toMove, result, bots }) {
-  const name = (s) => `gracz ${s + 1}${s === seat ? " (ty)" : bots[s] ? " (bot)" : ""}`;
+const playerName = ({ seat, bots }) => (s) => `gracz ${s + 1}${s === seat ? " (ty)" : bots[s] ? " (bot)" : ""}`;
+
+function status(data) {
+  const { seat, toMove, result } = data;
+  const name = playerName(data);
   if (result) {
     const winners = result.winners.length ? `Wygrywa: ${result.winners.map(name).join(", ")}.` : "Nikt nie wygrał.";
     const scores = result.scores ? ` Punkty: ${result.scores.map((n, s) => `${name(s)} – ${n}`).join(", ")}.` : "";
@@ -102,11 +108,31 @@ async function presentationOf(id) {
 async function table(current, token) {
   let version;
   let presentation;
-  const show = async (data) => {
+  // One log for the whole visit, so that screen readers only announce the new lines.
+  const lines = el("ul", { className: "log" });
+  lines.setAttribute("aria-live", "polite");
+  const logBox = el("section", { hidden: true }, el("h3", {}, "Co się działo"), lines);
+  const log = (sentence) => {
+    lines.append(el("li", {}, sentence));
+    while (lines.children.length > LOG_LINES) lines.firstChild.remove();
+    logBox.hidden = false;
+  };
+
+  // Redraws wait for each other: one may still be replaying the moves before the next.
+  let queue = Promise.resolve();
+  const show = (data) => {
+    const run = queue.then(() => draw(data));
+    queue = run.catch(() => undefined);
+    return run;
+  };
+
+  const draw = async (data) => {
     presentation ??= presentationOf(data.game.id);
     const style = await presentation;
     if (style === undefined) presentation = undefined; // the next redraw tries again
     if (current !== page || (version !== undefined && data.version < version)) return;
+    // A poll and a move may both bring the same events.
+    const fresh = version === undefined ? [] : data.events.filter((e) => e.version > version);
     version = data.version;
     let busy = false;
     const play = async (index) => {
@@ -154,10 +180,31 @@ async function table(current, token) {
             moves,
           )
         : moves;
+    if (fresh.length) {
+      // The old table stays, locked, while the moves play on it.
+      for (const b of main.querySelectorAll("button")) b.disabled = true;
+      const old = main.querySelector(".picker");
+      if (old) old.hidden = true;
+      // A long move list would push the table, and the flights, off a phone screen.
+      const list = main.querySelector("details");
+      if (list) list.open = false;
+      if (!logBox.isConnected) main.querySelector("h2")?.after(logBox);
+      await replay(fresh, {
+        stage: main,
+        next: drawn?.node,
+        symbols: style?.symbols,
+        name: playerName(data),
+        log,
+        alive: () => current === page,
+      });
+      if (current !== page) return;
+      if (drawn) mark(drawn.node, fresh.at(-1).events);
+    }
     main.replaceChildren(
       el("h2", {}, data.game.title),
       el("p", {}, `Jesteś: gracz ${data.seat + 1}.`),
       el("p", {}, el("strong", {}, status(data))),
+      logBox,
       allMoves,
       drawn?.node ?? el("section", {}, el("h3", {}, "Co widzisz"), tree(data.view)),
       picker,

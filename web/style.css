@@ -42,6 +42,16 @@ summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
 .cost { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.1rem 0.3rem; margin-top: auto; }
 .chip { display: inline-flex; align-items: center; gap: 0.1rem; font-size: 0.85rem; }
 
+.log { list-style: none; padding: 0; }
+.log li { margin: 0.2rem 0; font-size: 0.9rem; opacity: 0.7; }
+.log li:last-child { opacity: 1; font-weight: 600; }
+/* Where the last move ended up; a shadow, so that it shows next to the outline of a playable item. */
+.latest { box-shadow: 0 0 0 3px #e8a200, 0 0 0.6rem #e8a200; border-radius: 0.4rem; }
+.ghost {
+  position: fixed; top: 0; left: 0; z-index: 10; margin: 0; pointer-events: none; background: Canvas; color: CanvasText;
+  min-width: 2.5rem; box-shadow: 0 0.25rem 0.75rem #0008;
+}
+
 .playable { cursor: pointer; outline: 2px solid Highlight; outline-offset: -1px; }
 .picker {
   position: fixed; left: 0; right: 0; bottom: 0; max-width: 40rem; max-height: 60vh; overflow-y: auto; margin: 0 auto;
