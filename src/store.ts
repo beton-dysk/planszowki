@@ -9,6 +9,7 @@ import type { ScenarioSource } from "./gates/scenarios.js";
 import { validMeta } from "./gates/run.js";
 import type { Failure, Progress } from "./generate/generate.js";
 import type { BotReport } from "./gates/bot.js";
+import { checkPresentation, type Presentation } from "./present/schema.js";
 import type { Usage } from "./llm/log.js";
 
 export interface Design {
@@ -54,6 +55,10 @@ export interface GeneratedGame {
     bot: BotReport | null;
     failure: Failure | null;
   } | null;
+  /** How the table looks; null or missing means the generic view. */
+  presentation?: Presentation | null;
+  /** Why the last attempt at a presentation failed, in Polish. */
+  presentationError?: string | null;
 }
 
 class JsonStore<T extends { id: string; createdAt: string }> {
@@ -124,7 +129,7 @@ export class DesignStore extends JsonStore<Design> {
 }
 
 /** A generated game has its own id space in the lobby, so it never hides a built-in one. */
-const PUBLIC_PREFIX = "g-";
+export const PUBLIC_PREFIX = "g-";
 
 export class GameStore extends JsonStore<GeneratedGame> {
   constructor(dataDir: string) {
@@ -141,6 +146,19 @@ export class GameStore extends JsonStore<GeneratedGame> {
       }
       return [{ ...game.meta!, id: PUBLIC_PREFIX + game.id }];
     });
+  }
+
+  /** The valid presentation of a game listed by `published`, or null. */
+  presentation(publicId: string): Presentation | null {
+    if (!publicId.startsWith(PUBLIC_PREFIX)) return null;
+    try {
+      const game = this.get(publicId.slice(PUBLIC_PREFIX.length));
+      if (game?.status !== "passed" || !game.published || !game.presentation) return null;
+      return checkPresentation(game.presentation).length ? null : game.presentation;
+    } catch (error) {
+      console.error(`cannot read the presentation of ${publicId}: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   /** The rules of a game listed by `published`. */

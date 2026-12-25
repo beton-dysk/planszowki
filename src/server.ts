@@ -151,6 +151,12 @@ export function createApp(
     if (path === "/health") {
       return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ status: "ok" }));
     }
+    // Generated games keep their presentation with the game, not in the web directory.
+    const generated = /^\/present\/(g-[0-9a-f-]+)\.json$/.exec(path)?.[1];
+    if (generated) {
+      const presentation = generator.games.presentation(generated);
+      return presentation ? sendJson(res, 200, presentation) : sendJson(res, 404, { error: "Nie znaleziono" });
+    }
     const found = await readStatic(webDir, path);
     if (!found || (found.file.includes(`${sep}present${sep}`) && !validPresentation(found))) {
       return sendText(res, 404, "Nie znaleziono");

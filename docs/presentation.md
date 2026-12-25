@@ -8,6 +8,18 @@ cover, is shown as a readable nested list.
 The schema is `src/present/schema.ts`. The server answers 404 for a file that does not pass
 it (the reason is logged), and the page then uses the list. Unknown fields are errors.
 
+## Generated games
+
+A generated game has no file: after it passes the gates, the model is asked for its
+presentation (`prompts/presentation.md`, `src/generate/present.ts`). The reply must pass the
+schema and fit seat views sampled from the sandbox (every zone key exists, with the shape its
+type needs). A rejected reply is asked for once more; after that the game keeps the generic
+view. It is stored with the game and served as `/present/g-<id>.json` once published.
+
+`POST /api/generated/<id>/presentation` (generation password, body `{}` or
+`{"provider": "..."}`) makes a new one for a passed game. It answers 202; read the game until
+`presenting` is false. `presentationError` says when it failed; the old presentation stays.
+
 ## Safety
 
 The file and the view may be written by a model, so:
