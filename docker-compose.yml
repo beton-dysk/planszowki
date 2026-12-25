@@ -3,6 +3,11 @@ services:
     build: .
     container_name: ${APP_NAME}
     restart: unless-stopped
+    # One Claude Code CLI process adds about 300 MiB to the server; only one runs
+    # at a time. The limit keeps a runaway away from the rest of the NAS.
+    mem_limit: 768m
+    # Reaps processes the CLI leaves behind.
+    init: true
     env_file:
       - .env
     environment:

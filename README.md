@@ -8,6 +8,16 @@ Created from **beton-dysk/nas-app-template**: a Node + TypeScript server wired i
 - PR previews at `<app>-pr<N>.osabosa.pl`.
 - lab agent tooling.
 
+## Model providers
+
+`src/llm/` puts three providers behind one interface. A provider without its key reports itself unavailable. Every call logs one `llm_call` JSON line with its token counts.
+
+| Provider | Key | Model override (default) |
+|---|---|---|
+| Claude Code CLI (user's own plan, one process at a time) | `CLAUDE_CODE_OAUTH_TOKEN` | `CLAUDE_MODEL` (`sonnet`) |
+| OpenAI | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-5.4-mini`) |
+| DeepSeek | `DEEPSEEK_API_KEY` | `DEEPSEEK_MODEL` (`deepseek-v4-flash`) |
+
 ## Create a new project from this template
 
 Use `/lab:new-project <name> "<description>"` in Claude Code, or `lab new-project` from the stacks repository. It creates the repository from this template and replaces the APP_NAME / DESCRIPTION placeholders. Then it deploys to `https://<name>.osabosa.pl`.
