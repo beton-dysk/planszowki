@@ -2,7 +2,7 @@
 
 Board and card games described in Polish, generated as verified code and played in the browser
 
-Created from **beton-dysk/nas-app-template**: a static Nginx site wired into the homelab conventions.
+Created from **beton-dysk/nas-app-template**: a Node + TypeScript server wired into the homelab conventions.
 - Traefik + TSDProxy labels, with names scoped by `${APP_NAME}`.
 - Deploys to the QNAP webhook on every merge to `main`.
 - PR previews at `<app>-pr<N>.osabosa.pl`.
@@ -16,7 +16,8 @@ Use `/lab:new-project <name> "<description>"` in Claude Code, or `lab new-projec
 
 | File | Purpose |
 |---|---|
-| `Dockerfile`, `index.html` | The app: replace them with the real service. `.dockerignore` keeps repository files out of the image. |
+| `src/`, `web/`, `test/` | HTTP server (`GET /health`, static files), static pages and `node:test` tests. Run `npm ci && npm test`. |
+| `Dockerfile` | Multi-stage build; the server runs as `1000:100`. |
 | `docker-compose.yml` | Service definition with the standard labels; never add `ports:`. |
 | `lab.toml`, `CLAUDE.md` | Agent tooling configuration and project rules. |
 | `.github/workflows/deploy.yml` | `main` → QNAP webhook (`/hooks/deploy-project`). Needs the `WEBHOOK_SECRET` secret. |
