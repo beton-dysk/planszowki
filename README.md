@@ -20,6 +20,8 @@ Created from **beton-dysk/nas-app-template**: a Node + TypeScript server wired i
 
 ## Design API
 
+The page `/design.html` (linked from the lobby) uses this API.
+
 The interview over HTTP, under `/api/designs`. Every route needs `Authorization: Bearer <GENERATE_PASSWORD>`; without the variable all of them answer 503. Use an ASCII password. Five wrong passwords from one client (or 50 in total) within 15 minutes lock it out. Playing tables needs no password.
 
 | Route | Body | Effect |
