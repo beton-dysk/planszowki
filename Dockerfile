@@ -22,6 +22,8 @@ ENV HOME=/home/node DISABLE_AUTOUPDATER=1
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist/src ./dist/src
+# The type gate checks generated rules against this source file.
+COPY src/core/types.ts ./src/core/types.ts
 COPY web ./web
 COPY elicit ./elicit
 COPY prompts ./prompts
