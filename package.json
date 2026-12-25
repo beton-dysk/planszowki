@@ -13,11 +13,11 @@
     "test": "npm run build && tsc -p tsconfig.pure.json && node --test dist/test/*.test.js"
   },
   "devDependencies": {
-    "@types/node": "^24.19.5",
-    "typescript": "^7.1.2"
+    "@types/node": "^24.19.5"
   },
   "dependencies": {
     "esbuild": "^0.28.2",
-    "quickjs-emscripten": "^0.32.0"
+    "quickjs-emscripten": "^0.32.0",
+    "typescript": "^7.1.2"
   }
 }
