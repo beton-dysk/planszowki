@@ -72,6 +72,28 @@ A generated game is one TypeScript source of the same shape, as text. It is untr
 - `src/gates/bundle.ts` must transpile the source with `bundle: false`: a bundling build reads matching files from disk for `require("./" + x)`.
 - Trusted code in the sandbox only uses the globals listed in `CAPTURED`: QuickJS lets `Object.defineProperty` rewrite a frozen global object.
 
+### Scenario tests
+
+Each confirmed scenario of a game card becomes a small test, run by `runScenarios(rules, [{ id, source }])` (`src/gates/scenarios.ts`) in the sandbox next to the rules. It is untrusted like them and follows the same import rule:
+
+```ts
+import type { ScenarioTest } from "../../core/types.js";
+
+export const scenario: ScenarioTest = (t) => {
+  const state = t.start(2); // optionally a seed: t.start(2, 7)
+  state.data.bank.lapis = 3; // build the position
+  t.play(state, (move) => move.type === "take"); // first legal move that matches
+  const offered = t.pending(state)!.options.some((move) => move.type === "takeTwo" && move.color === "lapis");
+  t.assert(!offered, "two tokens of a colour need four in the bank");
+};
+```
+
+`t` has `start`, `pending`, `play`, `view` and `assert` (`ScenarioKit` in `src/core/types.ts`). A test must assert at least once. The first failing test is reported like any other gate failure, with gate `scenario`, or `error` / `timeout` when the rules or the sandbox failed.
+
+### Bot games
+
+`runBot(source)` (`src/gates/bot.ts`) lets a flat Monte Carlo bot (playouts on `determinize`d copies) play against random players in the sandbox. It reports the games played, the bot's win rate, the average length, and capped and unfinished games, within a time budget. It fails only when no game ends normally or one seat wins every game.
+
 ## Table API
 
 `GET /api/seat?since=<version>` and `POST /api/seat/move` answer with `events: [{ version, events }]`: what this seat may see of each move after `since` (for a move: after the version it was played at, bot replies included). Without `since` the list is empty. A table remembers the last 100 moves.

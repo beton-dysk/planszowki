@@ -117,3 +117,19 @@ export interface Rules<D = any, M = any, V = unknown> {
   /** Returns a description of the first broken rule of the position, or null. */
   invariants(state: State<D>): string | null;
 }
+
+/** What a scenario test gets. It runs in the sandbox next to the rules. */
+export interface ScenarioKit<D = any, M = any, V = any> {
+  /** A new game at its first decision. The test may then edit the state, e.g. `state.data`. */
+  start(players: number, seed?: number): State<D>;
+  /** The decision the game waits for, or null when it is over. */
+  pending(state: State<D>): { seat: Seat; kind: string; options: M[] } | null;
+  /** Plays the first legal move that `choose` accepts, changing the state; fails when there is none. */
+  play(state: State<D>, choose: (move: M) => boolean): void;
+  view(state: State<D>, seat: Seat): V;
+  /** Fails the test with `message` unless `condition` holds. A test must assert at least once. */
+  assert(condition: unknown, message: string): void;
+}
+
+/** A scenario test is a module that exports `scenario`, one of these. */
+export type ScenarioTest<D = any, M = any, V = any> = (kit: ScenarioKit<D, M, V>) => void;

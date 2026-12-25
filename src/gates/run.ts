@@ -5,7 +5,7 @@ import { Sandbox, SandboxError } from "../sandbox/sandbox.js";
 import { BundleError, bundleSource } from "./bundle.js";
 import type { SandboxGate } from "./harness.js";
 
-export type Gate = SandboxGate | "bundle" | "load" | "meta" | "timeout";
+export type Gate = SandboxGate | "bundle" | "load" | "meta" | "timeout" | "scenario" | "bot";
 
 export interface GateFailure {
   gate: Gate;
@@ -36,7 +36,7 @@ export interface GateOptions {
 
 const MAX_PLAYERS = 10;
 
-function failure(gate: Gate, message: string, details: Partial<GateFailure> = {}): GateReport {
+export function failure(gate: Gate, message: string, details: Partial<GateFailure> = {}): { ok: false; failure: GateFailure } {
   return {
     ok: false,
     failure: { gate, message: message.slice(0, 300), players: null, seed: null, moves: [], fn: null, ...details },
@@ -44,12 +44,12 @@ function failure(gate: Gate, message: string, details: Partial<GateFailure> = {}
 }
 
 /** The gate for a call that the sandbox had to abort. */
-function aborted(error: SandboxError, otherwise: Gate): Gate {
+export function aborted(error: SandboxError, otherwise: Gate): Gate {
   if (/interrupted/.test(error.message)) return "timeout";
   return /out of memory|^null$|Aborted|memory access/.test(error.message) ? "memory" : otherwise;
 }
 
-function validMeta(meta: Meta): boolean {
+export function validMeta(meta: Meta): boolean {
   const { id, title, description, players } = meta ?? {};
   return (
     typeof id === "string" &&
