@@ -88,13 +88,14 @@ function status({ seat, toMove, result, bots }) {
   return toMove === seat ? "Twój ruch." : `Czekamy na ruch: ${name(toMove)}.`;
 }
 
-/** The presentation file of a game, or null when it has none. */
+/** The presentation file of a game, null when it has none, undefined when it could not be read now. */
 async function presentationOf(id) {
   try {
     const res = await fetch(`/present/${encodeURIComponent(id)}.json`);
-    return res.ok ? await res.json() : null;
+    if (res.ok) return await res.json();
+    return res.status === 404 ? null : undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -104,6 +105,7 @@ async function table(current, token) {
   const show = async (data) => {
     presentation ??= presentationOf(data.game.id);
     const style = await presentation;
+    if (style === undefined) presentation = undefined; // the next redraw tries again
     if (current !== page || (version !== undefined && data.version < version)) return;
     version = data.version;
     let busy = false;
