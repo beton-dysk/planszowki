@@ -1,6 +1,7 @@
 // The presentation file of a game (web/present/<game id>.json), format in docs/presentation.md.
-// It may hold only names, colours, icon ids and keys of the seat view: nothing that
-// could become markup, a style sheet or a URL.
+// It may hold only names, colours, icon ids, art names and keys of the seat view: nothing
+// that could become markup or a style sheet. Art names are keys, so the only URLs built
+// from them point into web/assets/<game id>/.
 
 export const ICONS = ["circle", "square", "diamond", "triangle", "hexagon", "star", "drop", "flame", "leaf", "crown", "coin"] as const;
 
@@ -8,6 +9,8 @@ export interface Sym {
   name: string;
   color: string;
   icon: (typeof ICONS)[number];
+  /** Token picture: web/assets/<game>/<art>.svg */
+  art?: string;
 }
 
 /** Which keys of a card object show what. */
@@ -18,6 +21,8 @@ export interface CardStyle {
   points?: string;
   cost?: string;
   level?: { key: string; name: string; base?: number };
+  /** Card pictures: web/assets/<game>/<art>[-<accent>][-<level>].svg and <art>-back-<level>.svg */
+  art?: string;
 }
 
 /** A move matches a clicked item when one of these keys of the move is (or lists) its id. */
@@ -138,6 +143,7 @@ const presentation = shape({
       name: text,
       color: rule((v) => typeof v === "string" && COLOR.test(v), "a #rrggbb colour"),
       icon: rule((v) => (ICONS as readonly unknown[]).includes(v), `one of ${ICONS.join(", ")}`),
+      "art?": key,
     }),
   ),
   cards: map(
@@ -148,6 +154,7 @@ const presentation = shape({
       "points?": key,
       "cost?": key,
       "level?": shape({ key, name: text, "base?": integer }),
+      "art?": key,
     }),
   ),
   "labels?": map(text),

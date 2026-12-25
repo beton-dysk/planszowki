@@ -145,6 +145,9 @@ export async function presentGame(provider: Provider, { gameId, source, meta, ca
       let errors = checkPresentation(candidate);
       if (!errors.length) errors = checkAgainst(candidate as Presentation, views);
       if (errors.length) throw new Error(errors.slice(0, 10).join("; "));
+      const { symbols, cards } = candidate as Presentation;
+      // A generated game has no picture files, so a named one would only be a broken image.
+      for (const style of [...Object.values(symbols), ...Object.values(cards)]) delete style.art;
       return candidate as Presentation;
     };
 

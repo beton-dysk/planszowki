@@ -180,13 +180,39 @@ test("the events of a bot move become a Polish sentence", async () => {
   assert.doesNotMatch(lines.join(" "), /cinnabar|lapis|malachite|ochre|soot|market|reserve|tokens/);
 });
 
+test("every picture of the gems table is a small, self-contained file", async () => {
+  const tables = new Tables();
+  const [seat] = await tables.create("gems", [false, true]);
+  const data = (await tables.view(seat!.token))!;
+  const { node } = render.renderTable(gems(), data.view, { seat: data.seat, options: data.options, pick: () => {} });
+  const shown = node.all((n: Node) => n.tag === "img").map((n: Node) => String(n.src));
+  assert.ok(shown.some((src: string) => src.endsWith("/window-back-3.svg")));
+  assert.ok(shown.some((src: string) => src.endsWith("/patron.svg")));
+  assert.ok(shown.some((src: string) => src.endsWith("/token-gold.svg")));
+
+  const colours = Object.keys(gems().symbols).filter((c) => c !== "gold");
+  const files = [
+    "patron",
+    ...Object.keys(gems().symbols).map((c) => `token-${c}`),
+    ...[1, 2, 3].flatMap((tier) => [`window-back-${tier}`, ...colours.map((c) => `window-${c}-${tier}`)]),
+  ];
+  for (const src of shown) assert.ok(files.includes(src.slice("/assets/gems/".length, -".svg".length)), src);
+  let size = 0;
+  for (const name of files) {
+    const svg = web(`assets/gems/${name}.svg`);
+    size += Buffer.byteLength(svg);
+    assert.doesNotMatch(svg, /<script|<foreignObject|<image|<style|href|url\(|\son\w+=/i, name);
+  }
+  assert.ok(size < 300 * 1024, `${size} bytes`);
+});
+
 test("unexpected and hostile data stays readable text", () => {
   const hostile = "<img src=x onerror=alert(1)>";
   const view = { bank: 7, market: [[{ id: 1, name: hostile }]], patrons: [{ id: 2, name: hostile }], extra: { a: hostile }, players: [3] };
   const { node } = render.renderTable(gems(), view, { seat: 0, options: [], pick: () => {} });
   assert.match(node.text, /onerror/);
   assert.match(node.text, /extra/);
-  assert.equal(node.all((n: Node) => n.tag === "img").length, 0);
+  for (const img of node.all((n: Node) => n.tag === "img")) assert.match(String(img.src), /^\/assets\/gems\/[a-z0-9-]+\.svg$/);
   assert.doesNotMatch(node.text, /\{"/);
   assert.equal(render.optionLabel({ type: "take", colors: ["a", "b"] }, 0), "Ruch 1: ruch: take, kolory: a, b");
 });
