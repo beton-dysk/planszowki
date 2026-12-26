@@ -138,12 +138,20 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
   /** The picture of a token, or its drawn shape. */
   const tokenFace = (symbol) => (symbol?.art ? picture(game, symbol.art, "token-art") : icon(symbol));
 
+  /** The amounts of a cost in the order of the symbols, the same on every screen. */
+  const entries = (cost) => {
+    const order = Object.keys(symbols);
+    const rank = (id) => (order.includes(id) ? order.indexOf(id) : order.length);
+    return Object.entries(cost)
+      .filter(([, n]) => n)
+      .sort(([a], [b]) => rank(a) - rank(b));
+  };
+
   const amounts = (cost) =>
     el(
       "span",
       { className: "cost" },
-      ...Object.entries(cost)
-        .filter(([, n]) => n)
+      ...entries(cost)
         .map(([id, n]) => el("span", { className: "chip" }, icon(own(symbols, id)), String(n), ...(own(symbols, id) ? [] : [` ${id}`]))),
     );
 
@@ -165,7 +173,7 @@ export function renderTable(presentation, view, { seat, bots = [], options = [],
       accent !== undefined && `zniżka: ${nameOf(accent)}`,
       points !== undefined && `punkty: ${points}`,
       isObject(cost) &&
-        `koszt: ${Object.entries(cost).filter(([, n]) => n).map(([id, n]) => `${n}× ${nameOf(id)}`).join(", ")}`,
+        `koszt: ${entries(cost).map(([id, n]) => `${n}× ${nameOf(id)}`).join(", ")}`,
     ];
     const node = item(
       "card",
