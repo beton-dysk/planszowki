@@ -198,7 +198,7 @@ export async function createScene(host, { game, openList }) {
       const strip = new Container();
       let at = 0;
       const say = (words) => {
-        const node = text(ui, words, { size: 19, color: THEME.dim, anchor: [0, 0.5] });
+        const node = text(ui, words, { size: 19, color: THEME.quiet, anchor: [0, 0.5] });
         add(node, at, 0, null, strip);
         at += node.width + 8;
       };
@@ -232,7 +232,7 @@ export async function createScene(host, { game, openList }) {
     const writtenOut = written(table.piles, table.values);
     const lines = (x, y, width) => {
       if (!writtenOut.length) return 0;
-      const node = text(ui, writtenOut.join("\n"), { size: 16, color: THEME.dim, wrap: width });
+      const node = text(ui, writtenOut.join("\n"), { size: 16, color: THEME.quiet, wrap: width });
       add(node, x, y);
       return node.height;
     };
@@ -372,7 +372,7 @@ export async function createScene(host, { game, openList }) {
       banner.eventMode = "none";
       const words = text(ui, info.status, {
         size: view.narrow ? 28 : 32,
-        color: THEME.gold,
+        color: THEME.cream,
         anchor: [0.5, 0.5],
         wrap: Math.min(W - 80, 900),
         align: "center",
@@ -381,7 +381,7 @@ export async function createScene(host, { game, openList }) {
         new Graphics()
           .roundRect(-words.width / 2 - 30, -words.height / 2 - 18, words.width + 60, words.height + 36, 24)
           .fill({ color: "#14121a", alpha: 0.92 })
-          .stroke({ color: THEME.gold, width: 2 }),
+          .stroke({ color: THEME.quiet, width: 2 }),
         words,
       );
       const y = view.narrow ? Math.min(H - 80, view.height / view.scale / 2) : 450;
@@ -395,7 +395,7 @@ export async function createScene(host, { game, openList }) {
       const ring = new Graphics();
       if (box.kind === "stack" || box.kind === "token") ring.circle(box.x + box.width / 2, box.y + box.height / 2, box.width / 2 + 5);
       else ring.roundRect(box.x - 4, box.y - 4, box.width + 8, box.height + 8, 12);
-      ring.stroke({ color: THEME.gold, width: 4 });
+      ring.stroke({ color: THEME.cream, width: 3 });
       ring.eventMode = "none";
       root.addChild(ring);
     }
@@ -436,7 +436,7 @@ export async function createScene(host, { game, openList }) {
     };
     const who = data.me ? "Ty" : `Gracz ${data.seat + 1}${data.bot ? " (bot)" : ""}`;
     const score = data.score === undefined ? "" : ` · punkty: ${data.score}`;
-    line(`${who}${score}`, { size: 30, color: THEME.gold }, 44);
+    line(`${who}${score}`, { size: 30, color: THEME.cream }, 44);
 
     let x = pad;
     for (const { id, n } of data.tokens) {
@@ -450,14 +450,14 @@ export async function createScene(host, { game, openList }) {
     }
     if (data.tokens.length) y += 52;
     const extra = written(data.counts, data.values);
-    if (extra.length) line(extra.join("   "), { size: 16, color: THEME.dim }, 24);
+    if (extra.length) line(extra.join("   "), { size: 16, color: THEME.quiet }, 24);
 
     for (const section of data.sections) {
-      line(`${section.title} (${section.cards.length})`, { size: 20, color: THEME.dim }, 30);
+      line(`${section.title} (${section.cards.length})`, { size: 20, color: THEME.quiet }, 30);
       section.cards.forEach((card, i) => {
         const cx = pad + (i % perRow) * (cardW + gap);
         const cy = y + Math.floor(i / perRow) * (cardH + gap);
-        const face = cardFace(ui, { ...card, glow: false }, cardW, cardH);
+        const face = cardFace(ui, { ...card, glow: false, dim: false }, cardW, cardH);
         face.position.set(cx, cy);
         content.addChild(face);
         found.push({ kind: "card", id: card.id, label: card.label, x: cx, y: cy, w: cardW, h: cardH });
@@ -469,7 +469,7 @@ export async function createScene(host, { game, openList }) {
     const back = new Graphics()
       .roundRect(0, 0, width, height, 18)
       .fill({ color: "#1b1725", alpha: 0.98 })
-      .stroke({ color: THEME.gold, width: 2 });
+      .stroke({ color: THEME.quiet, width: 2 });
     // The panel swallows its own clicks: only the outside closes it.
     back.eventMode = "static";
     const close = button(ui, "✕", closeDetails, { primary: false, minWidth: 40 });
@@ -510,7 +510,7 @@ export async function createScene(host, { game, openList }) {
     const centre = view.narrow ? (host.scrollTop + view.height / 2) / view.scale : H / 2;
     const top = clamp(centre - total / 2, 8, Math.max(8, H - total - 8));
 
-    const face = card ? cardFace(ui, { ...card, glow: false }, width, height) : deck(ui, pile, width, height);
+    const face = card ? cardFace(ui, { ...card, glow: false, dim: false }, width, height) : deck(ui, pile, width, height);
     face.position.set((W - width) / 2, top);
     face.eventMode = "static";
     root.addChild(face);
@@ -641,7 +641,7 @@ export async function createScene(host, { game, openList }) {
 
   /** A copy of the piece that flies, at the size of the box it starts from. */
   function ghost(scene, table, event, id, box) {
-    const ui = { symbols: table.symbols, pictures, resolution: dpr, register: () => {} };
+    const ui = { symbols: table.symbols, pictures, resolution: dpr, register: () => {}, model: table };
     const node = new Container();
     const symbol = event.token ?? event.good;
     if (symbol !== undefined) {
@@ -657,7 +657,7 @@ export async function createScene(host, { game, openList }) {
       const art = state.table.rows.find((r) => r.deck?.id === deckNumber)?.deck.art;
       return { hidden: true, art, cost: [] };
     };
-    const face = cardFace(ui, card ? { ...card, glow: false } : back(), width, height);
+    const face = cardFace(ui, card ? { ...card, glow: false, dim: false } : back(), width, height);
     face.position.set(-width / 2, -height / 2);
     node.addChild(face);
     return node;

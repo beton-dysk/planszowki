@@ -2,6 +2,9 @@
 // No drawing and no DOM here, so that it can be tested in Node.
 import { matching } from "../render.js";
 
+/** More resources than this do not get a place of their own on a card. */
+const MAX_COLUMNS = 6;
+
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (object, key) => (isObject(object) && Object.hasOwn(object, key) ? object[key] : undefined);
 
@@ -21,6 +24,46 @@ export function verb(option) {
   const head = label.split(":")[0].trim();
   return head.length <= 24 ? head : head.split(" ")[0];
 }
+
+/** The ids of an amounts object in the one order every screen uses: that of the symbols. */
+export function inOrder(symbols, ids) {
+  const order = Object.keys(symbols);
+  const rank = (id) => (order.includes(id) ? order.indexOf(id) : order.length);
+  return [...ids].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The text or number colour that reads on `fill` (#rrggbb): the one with more contrast. */
+export function onColor(fill, light, dark) {
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((at) => {
+      const v = parseInt(hex.slice(at, at + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const on = luminance(fill);
+  return contrast(on, luminance(light)) >= contrast(on, luminance(dark)) ? light : dark;
+}
+
+/**
+ * The amounts of `cost` a player does not have yet, as `{ id: missing }`. `discounts` counts
+ * the own cards per symbol, `tokens` the own tokens per symbol; tokens of a `wild` symbol
+ * stand for any. When they cover everything that is short, nothing is missing; otherwise
+ * every short amount is listed, because it is open which one the wild tokens would serve.
+ */
+export function shortfall(cost, { discounts = {}, tokens = {}, wild = [] }) {
+  const short = {};
+  for (const [id, n] of cost) {
+    const left = n - (own(discounts, id) ?? 0) - (own(tokens, id) ?? 0);
+    if (left > 0) short[id] = left;
+  }
+  const spare = wild.reduce((sum, id) => sum + (own(tokens, id) ?? 0), 0);
+  return Object.values(short).reduce((sum, n) => sum + n, 0) > spare ? short : {};
+}
+
+/** Edges drawn under a deck: one for every five cards left, so thickness tells the amount. */
+export const deckLayers = (n) => (n > 0 ? Math.min(8, Math.ceil(n / 5)) : 0);
 
 /** One card of the view as the table shows it. `words` is its accessible description. */
 function cardModel(data, styleName, { presentation, zone, moves = [], options }) {
@@ -44,7 +87,7 @@ function cardModel(data, styleName, { presentation, zone, moves = [], options })
   const accent = style.accent ? own(data, style.accent) : undefined;
   const points = style.points ? own(data, style.points) : undefined;
   const cost = style.cost ? own(data, style.cost) : undefined;
-  const amounts = isObject(cost) ? Object.entries(cost).filter(([, n]) => n) : [];
+  const amounts = isObject(cost) ? inOrder(symbols, Object.keys(cost)).map((sym) => [sym, cost[sym]]).filter(([, n]) => n) : [];
   // A card whose colour or level is unknown has no picture to match.
   const unknown = (style.accent && !own(symbols, accent)) || (style.level && level === undefined);
   const art =
@@ -142,7 +185,8 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
       const mine = moves.filter((m) => m.need.includes(id)).map((m) => m.index);
       return { id, n, zone: zone.name, moves: reach(mine) };
     });
-    return { name: zone.name, moves, tokens: zone.hideZero ? tokens.filter((t) => t.n) : tokens };
+    const sorted = inOrder(symbols, tokens.map((t) => t.id)).map((id) => tokens.find((t) => t.id === id));
+    return { name: zone.name, moves, tokens: zone.hideZero ? sorted.filter((t) => t.n) : sorted };
   };
 
   // Piles are only written out, so their moves stay buttons of their own.
@@ -259,7 +303,8 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
   }
 
   for (const [key, value] of Object.entries(view)) if (!used.has(key)) rest[key] = value;
-  const order = Object.keys(symbols);
+  markMissing(table, seat);
+  dimUnaffordable(table);
   return {
     ...table,
     rest,
@@ -267,8 +312,58 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
     cards,
     zoneStyles,
     zoneTitles,
-    accents: [...accents].sort((a, b) => order.indexOf(a) - order.indexOf(b)),
+    accents: inOrder(symbols, accents),
+    columns: costColumns(symbols, styles, accents),
   };
+}
+
+/**
+ * The fixed places of a cost on a card: every symbol but the wild ones, so that a resource
+ * never changes its place. With too many symbols only those seen as accents keep one.
+ */
+function costColumns(symbols, styles, accents) {
+  if (!Object.values(styles).some((s) => s.accent)) return [];
+  const all = Object.keys(symbols).filter((id) => !symbols[id].wild);
+  return all.length <= MAX_COLUMNS ? all : inOrder(symbols, accents);
+}
+
+/**
+ * Sets `missing` on every card with a cost, as the viewing seat sees it. Cards with a title
+ * ask for owned cards, the others for tokens that own cards make cheaper. A table without
+ * tokens or bought cards of the seat does not say what is missing.
+ */
+function markMissing(table, seat) {
+  const player = table.players[seat];
+  if (!player || (!player.bought && !player.banks.length)) return;
+  const discounts = {};
+  for (const card of player.bought?.cards ?? []) {
+    if (card.accent !== undefined) discounts[card.accent] = (own(discounts, card.accent) ?? 0) + 1;
+  }
+  const tokens = {};
+  for (const { id, n } of player.banks.flatMap((bank) => bank.tokens)) tokens[id] = (own(tokens, id) ?? 0) + n;
+  const wild = Object.keys(table.symbols).filter((id) => table.symbols[id].wild);
+  const mark = (card) => {
+    if (card.hidden || !card.cost.length) return;
+    card.missing = card.title === undefined ? shortfall(card.cost, { discounts, tokens, wild }) : shortfall(card.cost, { discounts });
+  };
+  table.rows.forEach((row) => row.cards.forEach(mark));
+  table.sides.forEach((side) => side.cards.forEach(mark));
+  player.hands.forEach((hand) => hand.cards.forEach(mark));
+}
+
+/**
+ * A frame only points something out while few cards have it. When most market cards can be
+ * bought, the frames go and the cards that cannot be are dimmed instead.
+ */
+function dimUnaffordable(table) {
+  const market = table.rows.flatMap((row) => row.cards);
+  if (!market.length || market.filter((c) => c.glow).length * 2 <= market.length) return;
+  const reserved = table.players[table.seat]?.hands.flatMap((hand) => hand.cards) ?? [];
+  for (const card of [...market, ...reserved]) {
+    if (card.hidden) continue;
+    card.dim = !card.glow;
+    card.glow = false;
+  }
 }
 
 /**

@@ -11,6 +11,8 @@ export interface Sym {
   icon: (typeof ICONS)[number];
   /** Token picture: web/assets/<game>/<art>.svg */
   art?: string;
+  /** A token of this symbol pays for any other one. */
+  wild?: boolean;
 }
 
 /** Which keys of a card object show what. */
@@ -146,6 +148,7 @@ const presentation = shape({
       color: rule((v) => typeof v === "string" && COLOR.test(v), "a #rrggbb colour"),
       icon: rule((v) => (ICONS as readonly unknown[]).includes(v), `one of ${ICONS.join(", ")}`),
       "art?": key,
+      "wild?": bool,
     }),
   ),
   cards: map(

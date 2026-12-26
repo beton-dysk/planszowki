@@ -39,7 +39,7 @@ The file and the view may be written by a model, so:
 |---|---|
 | `version` | `1` |
 | `game` | game id |
-| `symbols` | id → `{ name, color, icon, art? }`; names resources in tokens, costs and card accents. `art` is a token picture, used in `tokens` zones instead of the icon |
+| `symbols` | id → `{ name, color, icon, art?, wild? }`; names resources in tokens, costs and card accents. Their order here is the order of resources on every screen. `art` is a token picture, used in `tokens` zones instead of the icon. `wild: true` marks a token that pays for any other one; it is counted before an amount is marked as missing |
 | `cards` | card style name → which keys of a card object show what |
 | `labels` | optional, view key → Polish name, for the list of uncovered parts |
 | `hide` | optional, view keys that are not shown |
@@ -126,6 +126,14 @@ style has an `accent` are piles by colour, and other `cards` are awards.
 | `seats.js` | own area and opponent |
 | `scene.js` | layout for wide and narrow windows, clicks, flying pieces |
 | `view.js` | the page around the canvas: the list of moves and the log |
+
+A cost on a card is drawn as symbol and number, always in the order of `symbols`. Cards with
+an `accent` keep a fixed place for every resource that is not `wild` (up to six). An amount
+the viewing seat does not have yet (own cards per accent, own tokens, `wild` tokens) stands
+on a dark pill; a card with a `title` asks for cards only. The accent colour (cyan) means
+only "you can do this now": a frame on a card that lights up, and the button that plays a
+move. When more than half of the market lights up, the frames go and the other cards are
+dimmed. A deck is thicker by one edge for every five cards left.
 
 A move is made by clicking: tokens are lifted and then confirmed, a card or deck opens a
 large copy with a button per move. A button is named by the start of the move's `label`

@@ -12,14 +12,14 @@ export const playerName = (player) => `Gracz ${player.seat + 1}`;
 function order(ui, player, radius) {
   const node = new Container();
   const active = ui.toMove === player.seat;
-  if (active) node.addChild(new Graphics().circle(0, 0, radius + 8).fill({ color: THEME.gold, alpha: 0.3 }));
+  if (active) node.addChild(new Graphics().circle(0, 0, radius + 8).fill({ color: THEME.cream, alpha: 0.25 }));
   node.addChild(
     new Graphics()
       .circle(0, 0, radius)
-      .fill(active ? THEME.gold : THEME.panel)
-      .stroke({ color: active ? THEME.gold : THEME.dim, width: 2, alpha: active ? 1 : 0.6 }),
+      .fill(active ? THEME.cream : THEME.zone)
+      .stroke({ color: active ? THEME.cream : THEME.quiet, width: 2, alpha: active ? 1 : 0.6 }),
   );
-  node.addChild(text(ui, player.seat + 1, { size: radius * 1.1, color: active ? THEME.dark : THEME.cream, anchor: [0.5, 0.52] }));
+  node.addChild(text(ui, player.seat + 1, { size: radius * 1.1, color: active ? THEME.ink : THEME.cream, anchor: [0.5, 0.52] }));
   return node;
 }
 
@@ -112,7 +112,7 @@ export function opponent(ui, player) {
   if (player.score !== undefined) {
     const score = text(ui, player.score, {
       size: 38,
-      color: ui.winners.includes(s) ? "#ffffff" : THEME.gold,
+      color: ui.winners.includes(s) ? "#ffffff" : THEME.cream,
       anchor: [0, 0.5],
       stroke: true,
     });
@@ -163,7 +163,7 @@ export function opponent(ui, player) {
   }
   const counts = written(player.counts, player.values);
   if (counts.length) {
-    const words = text(ui, counts.join("  "), { size: 16, color: THEME.dim });
+    const words = text(ui, counts.join("  "), { size: 16, color: THEME.quiet });
     place(ui, below, words, x + 6, floor - 30);
     x += 6 + words.width;
   }
@@ -187,11 +187,11 @@ export function ownArea(ui, player, { width, narrow }) {
   place(ui, identity, order(ui, player, 17), 20, 22);
   place(ui, identity, text(ui, "Ty", { size: 28, anchor: [0, 0.5] }), 46, 22);
   if (player.score !== undefined) {
-    const score = text(ui, player.score, { size: 70, color: THEME.gold, anchor: [0.5, 0.5], stroke: true });
+    const score = text(ui, player.score, { size: 70, anchor: [0.5, 0.5], stroke: true });
     place(ui, identity, score, 62, 78, { kind: "score", zone: `player:${s}`, count: player.score, ox: -40, oy: -36, w: 80, h: 72 });
   }
   const turn = ui.toMove === s ? "Twój ruch" : ui.toMove === null ? "Koniec" : "Czekasz";
-  place(ui, identity, text(ui, turn, { size: 19, color: ui.toMove === s ? THEME.gold : THEME.dim, anchor: [0.5, 0.5] }), 62, 128);
+  place(ui, identity, text(ui, turn, { size: 19, color: ui.toMove === s ? THEME.cream : THEME.quiet, anchor: [0.5, 0.5] }), 62, 128);
   const identityWidth = 140;
 
   // Patrons sit in a place of their own beside the points, empty until one arrives.
@@ -207,11 +207,11 @@ export function ownArea(ui, player, { width, narrow }) {
     zone(ui, patrons, `patrons:${s}`, 0, 10, w, h);
     if (!awards.length) {
       patrons.addChild(
-        new Graphics().roundRect(0, 10, w, h, 6).fill({ color: "#ffffff", alpha: 0.04 }).stroke({ color: THEME.dim, width: 1.5, alpha: 0.35 }),
+        new Graphics().roundRect(0, 10, w, h, 6).fill({ color: "#ffffff", alpha: 0.04 }).stroke({ color: THEME.quiet, width: 1.5, alpha: 0.35 }),
       );
     }
     awards.forEach((card, i) => playerCard(ui, patrons, card, i * step, 10, w, h));
-    const title = text(ui, player.awards[0].title, { size: 14, color: THEME.dim, anchor: [0.5, 0.5] });
+    const title = text(ui, player.awards[0].title, { size: 14, color: THEME.quiet, anchor: [0.5, 0.5] });
     place(ui, patrons, title, w / 2, 140);
   }
 
@@ -292,7 +292,7 @@ export function ownArea(ui, player, { width, narrow }) {
     place(ui, node, cards, (width - cardsWidth * cards.scale.x) / 2, 160 + disc + 40);
     node.boxHeight = 200 + disc + (cardsWidth ? cardH : 0);
     const extra = written(player.counts, player.values);
-    if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.dim }), 8, -14);
+    if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.quiet }), 8, -14);
     openable(ui, node, s, width, node.boxHeight);
     ui.register(node, { ...box, w: width });
     return node;
@@ -315,7 +315,7 @@ export function ownArea(ui, player, { width, narrow }) {
   node.pivot.set(-margin / scale, 0);
   node.boxHeight = cardH + 4;
   const extra = written(player.counts, player.values);
-  if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.dim }), front + gap, -18);
+  if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.quiet }), front + gap, -18);
   openable(ui, node, s, inner, node.boxHeight);
   ui.register(node, { ...box, w: inner });
   return node;

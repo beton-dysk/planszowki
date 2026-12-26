@@ -1,7 +1,7 @@
 // The game log of the canvas table: what every move did, as short Polish words and pieces.
 // Pigments are only ever shown as pictures. No drawing and no DOM here, so that it can be
 // tested in Node. The events are already filtered for the seat.
-import { findCard, parseZone, pieces } from "./model.js";
+import { findCard, inOrder, parseZone, pieces } from "./model.js";
 
 /**
  * The card of an event as the log shows it. A card drawn straight from a deck stays face
@@ -45,6 +45,11 @@ function partsOf(events, seat, tables) {
     }
   }
   const bought = cards.some((p) => p.kind === "buy");
+  const symbols = tables[0]?.symbols ?? {};
+  for (const list of [gained, lost]) {
+    const order = inOrder(symbols, list.map((p) => p.id));
+    list.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }
   const tokens = [];
   if (gained.length) tokens.push({ kind: "take", words: "bierze", pieces: gained });
   if (lost.length) tokens.push({ kind: bought ? "pay" : "discard", words: bought ? "płaci" : "oddaje", pieces: lost });

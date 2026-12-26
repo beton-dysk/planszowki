@@ -105,15 +105,15 @@ summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
 .at-table #error { position: fixed; top: 0.5rem; left: 50%; transform: translateX(-50%); z-index: 30; margin: 0; }
 .at-table #error:not(:empty) { padding: 0.3rem 0.8rem; border-radius: 0.4rem; background: #2a1116; color: #ffb4b4; }
 .board {
-  position: fixed; inset: 0; color-scheme: dark; color: #efe3c6;
-  background: radial-gradient(ellipse at 50% 45%, #463559 0%, #2b2340 50%, #1b1725 100%);
+  position: fixed; inset: 0; color-scheme: dark; color: #f3ede0;
+  background: #17131f;
 }
 .board-stage { position: absolute; inset: 0; overflow: hidden; -webkit-user-select: none; user-select: none; }
 .board-stage canvas { display: block; }
 .drawer { position: absolute; top: 0.4rem; right: 0.4rem; z-index: 20; display: flex; flex-direction: column; align-items: flex-end; }
 .drawer summary {
   min-height: 2.25rem; line-height: 2.25rem; padding: 0 0.8rem; list-style: none; border-radius: 2rem;
-  border: 1px solid #e8c14a88; background: #1b1725cc; font-size: 0.9rem;
+  border: 1px solid #a99fbc66; background: #292238cc; font-size: 0.9rem;
 }
 .drawer summary::-webkit-details-marker { display: none; }
 .drawer-body {
@@ -128,7 +128,7 @@ summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
 .history { position: absolute; top: 0.4rem; left: 0.4rem; z-index: 20; }
 .history summary {
   display: inline-block; min-height: 2.25rem; line-height: 2.25rem; padding: 0 0.8rem; list-style: none; border-radius: 2rem;
-  border: 1px solid #e8c14a88; background: #1b1725cc; font-size: 0.9rem;
+  border: 1px solid #a99fbc66; background: #292238cc; font-size: 0.9rem;
 }
 .history summary::-webkit-details-marker { display: none; }
 .history .drawer-body { width: min(22rem, calc(100vw - 0.8rem)); }
@@ -145,8 +145,8 @@ summary { min-height: 2.75rem; line-height: 2.75rem; cursor: pointer; }
 .announce {
   position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); z-index: 25;
   display: flex; flex-direction: column; align-items: center; gap: 0.5rem; width: max-content; max-width: calc(100vw - 1.5rem);
-  padding: 1rem 1.5rem; border-radius: 1rem; border: 2px solid #e8c14a; background: #14121af2; color: #e8c14a;
-  font-size: 1.2rem; font-weight: 700; box-shadow: 0 0 2rem #e8c14a66; cursor: pointer;
+  padding: 1rem 1.5rem; border-radius: 1rem; border: 2px solid #a99fbc; background: #292238f2; color: #f3ede0;
+  font-size: 1.2rem; font-weight: 700; box-shadow: 0 0.5rem 2rem #000a; cursor: pointer;
 }
 .announce[hidden] { display: none; }
 .announce .history-card { width: 4rem; height: 5.6rem; margin-right: 0.5rem; }
