@@ -5,7 +5,7 @@
 // can find it by zone and id.
 import { Container, Graphics } from "../vendor/pixi.js";
 import { THEME, awardSlot, cardFace, clickable, countPlate, notice, pile, pileRise, scoreMark, stack, text } from "./components.js";
-import { resourceColumns } from "./model.js";
+import { resourceColumns, written } from "./model.js";
 
 export const playerName = (player) => `Gracz ${player.seat + 1}`;
 
@@ -66,12 +66,6 @@ export function playerCard(ui, parent, card, x, y, width, height) {
     h: height,
   });
 }
-
-/** Piles and values have no pieces of their own: they are written out. */
-export const written = (piles, values) => [
-  ...piles.map((p) => `${p.title}: ${p.text}`),
-  ...values.map((v) => `${v.title}: ${typeof v.value === "object" ? JSON.stringify(v.value) : v.value}`),
-];
 
 /** The points out of the goal: centred on x,y, or from x on with `left`. `most` is the widest. */
 function score(ui, parent, player, x, y, { size, most = Infinity, left = false }) {
@@ -365,7 +359,7 @@ export function ownArea(ui, player, { width, narrow }) {
   node.scale.set(scale);
   node.pivot.set(-margin / scale, 0);
   node.boxHeight = cardH + 4;
-  if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.quiet }), identityWidth + gap, -18);
+  if (extra.length) place(ui, node, text(ui, extra.join("   "), { size: 16, color: THEME.quiet }), identityWidth + gap, 2);
   openable(ui, node, s, inner, node.boxHeight);
   ui.register(node, { ...box, w: inner });
   return node;

@@ -492,3 +492,24 @@ export function pieces(event) {
   const id = event.token ?? event.good ?? event.card ?? event.patron;
   return Array.from({ length: Math.min(event.count ?? 1, 20) }, () => id ?? null);
 }
+
+/** Piles and values have no pieces of their own: they are written out. */
+export const written = (piles, values) =>
+  [...piles.map((p) => [p.title, p.text]), ...values.map((v) => [v.title, inWords(v.value)])]
+    // Empty is empty: a list with nothing in it is not written at all.
+    .filter(([, words]) => words !== "")
+    .map(([title, words]) => `${title}: ${words}`);
+
+/** A value as a player reads it; an item with a name is that name. */
+function inWords(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value !== "object") return String(value);
+  if (Array.isArray(value)) return value.map(inWords).filter(Boolean).join(", ");
+  const name = value.name ?? value.label ?? value.title;
+  if (typeof name === "string") return name;
+  return Object.entries(value)
+    .map(([key, v]) => [key, inWords(v)])
+    .filter(([, words]) => words !== "")
+    .map(([key, words]) => `${key}: ${words}`)
+    .join(", ");
+}
