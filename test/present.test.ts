@@ -9,6 +9,7 @@ import { fakeProvider } from "../src/llm/provider.js";
 import { checkPresentation } from "../src/present/schema.js";
 import { createApp } from "../src/server.js";
 import { Tables } from "../src/tables.js";
+import { gameSource } from "./game-source.js";
 
 const web = (file: string): string => readFileSync(new URL(`../../web/${file}`, import.meta.url), "utf8");
 const gems = (): any => JSON.parse(web("present/gems.json"));
@@ -103,7 +104,7 @@ test("a rejected presentation is asked for once more, then given up", async (t) 
 
 test("the hand-made gems presentation fits its views, but not with other deck counts", async (t) => {
   t.mock.method(console, "error", () => {});
-  const source = readFileSync(new URL("../../src/games/gems/rules.ts", import.meta.url), "utf8");
+  const source = gameSource("gems");
   const ask = (p: object) => presentGame(fakeProvider(() => JSON.stringify(p)), { ...request, source });
   assert.ok((await ask(gems())).presentation);
   for (const counts of ["nothing", "patrons"]) {
