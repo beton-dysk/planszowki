@@ -6,8 +6,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { workerRunners } from "../src/gates/in-worker.js";
 import { checkTypes, inspectSource } from "../src/gates/types.js";
+import { gameSource } from "./game-source.js";
 
-const gems = await readFile(fileURLToPath(new URL("../../src/games/gems/rules.ts", import.meta.url)), "utf8");
+const gems = gameSource("gems");
 
 test("the gems rules pass", async () => {
   assert.deepEqual(await checkTypes(gems), []);

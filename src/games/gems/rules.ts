@@ -1,6 +1,9 @@
 // Stained-glass guild: collect pigments, buy windows that give permanent discounts,
 // attract patrons. An engine-building token game with its own theme and card data.
+import { csvNumber, parseCsv, type CsvRow } from "../../core/csv.js";
 import type { Fx, Result, Rules, Seat, State } from "../../core/types.js";
+import cardsCsv from "./cards.csv.js";
+import patronsCsv from "./patrons.csv.js";
 
 export const COLORS = ["cinnabar", "lapis", "malachite", "ochre", "soot"] as const;
 export type Color = (typeof COLORS)[number];
@@ -39,51 +42,43 @@ export interface Patron {
   need: Partial<Record<Color, number>>;
 }
 
-/** Amounts are listed from the card's own colour onwards, wrapping around COLORS. */
-function rotate(amounts: number[], shift: number): Partial<Record<Color, number>> {
+// The card set is in cards.csv and patrons.csv, see docs/card-data.md. A card's id is its row order.
+const TIERS = 3;
+const COLUMNS = COLORS.map((c) => NAMES[c]);
+
+function csvCost(line: CsvRow): Partial<Record<Color, number>> {
   const cost: Partial<Record<Color, number>> = {};
-  amounts.forEach((n, i) => {
-    if (n) cost[COLORS[(i + shift) % COLORS.length]!] = n;
-  });
+  for (const color of COLORS) {
+    const n = csvNumber(line, NAMES[color], 0);
+    if (n) cost[color] = n;
+  }
   return cost;
 }
 
-/** [points, amounts] per tier; every pattern exists once in each colour. */
-const PATTERNS: [number, number[]][][] = [
-  [
-    [0, [0, 1, 1, 1, 0]],
-    [0, [0, 0, 2, 0, 1]],
-    [0, [0, 2, 0, 0, 2]],
-    [0, [0, 0, 0, 3, 0]],
-    [0, [1, 2, 0, 1, 0]],
-    [0, [0, 1, 2, 0, 2]],
-    [1, [0, 0, 0, 0, 4]],
-  ],
-  [
-    [1, [2, 3, 0, 2, 0]],
-    [1, [0, 2, 2, 0, 3]],
-    [2, [0, 0, 4, 2, 1]],
-    [2, [0, 0, 0, 5, 0]],
-    [3, [6, 0, 0, 0, 0]],
-  ],
-  [
-    [3, [0, 3, 3, 4, 3]],
-    [4, [3, 0, 0, 6, 3]],
-    [5, [3, 0, 0, 7, 0]],
-  ],
-];
+export function parseCards(text: string): Card[] {
+  return parseCsv(text, ["numer", "poziom", "kolor", "punkty", ...COLUMNS]).map((line) => {
+    const { row, cells } = line;
+    const tier = csvNumber(line, "poziom") - 1;
+    if (tier < 0 || tier >= TIERS) throw new Error(`row ${row}: "poziom" must be 1 to ${TIERS}`);
+    const bonus = COLORS.find((c) => NAMES[c] === cells.kolor);
+    if (!bonus) throw new Error(`row ${row}: unknown colour "${cells.kolor}"`);
+    return { tier, bonus, points: csvNumber(line, "punkty"), cost: csvCost(line) };
+  });
+}
 
-export const CARDS: readonly Card[] = PATTERNS.flatMap((patterns, tier) =>
-  patterns.flatMap(([points, amounts]) => COLORS.map((bonus, shift) => ({ tier, bonus, points, cost: rotate(amounts, shift) }))),
-);
+export function parsePatrons(text: string): Patron[] {
+  const lines = parseCsv(text, ["numer", "nazwa", "punkty", ...COLUMNS]);
+  // One more than the players are on the table.
+  if (lines.length < 5) throw new Error(`row ${lines.at(-1)!.row}: at least 5 patrons are needed`);
+  return lines.map((line) => {
+    const name = line.cells.nazwa!;
+    if (!name) throw new Error(`row ${line.row}: "nazwa" is empty`);
+    return { name, points: csvNumber(line, "punkty"), need: csvCost(line) };
+  });
+}
 
-const PAIRS = ["Burmistrz Lubomir", "Kasztelanka Dobrawa", "Opat Cyprian", "Kupcowa Halszka", "Rektor Bonawentura"];
-const TRIPLES = ["Księżna Jadwiga", "Hetman Przecław", "Aptekarka Rozalia", "Kronikarz Gaweł", "Armatorka Świętosława"];
-
-export const PATRONS: readonly Patron[] = [
-  ...PAIRS.map((name, shift) => ({ name, points: 3, need: rotate([4, 0, 4, 0, 0], shift) })),
-  ...TRIPLES.map((name, shift) => ({ name, points: 3, need: rotate([3, 3, 0, 2, 0], shift) })),
-];
+export const CARDS: readonly Card[] = parseCards(cardsCsv);
+export const PATRONS: readonly Patron[] = parsePatrons(patronsCsv);
 
 export interface Player {
   tokens: Record<Token, number>;
@@ -223,7 +218,7 @@ export const rules: Rules<Data, Move> = {
 
   setup(players, fx: Fx) {
     const supply = SUPPLY[players]!;
-    const decks = PATTERNS.map((_, tier) => fx.shuffle(CARDS.flatMap((c, id) => (c.tier === tier ? [id] : []))));
+    const decks = Array.from({ length: TIERS }, (_, tier) => fx.shuffle(CARDS.flatMap((c, id) => (c.tier === tier ? [id] : []))));
     const market = decks.map((deck) => deck.splice(0, MARKET_SIZE));
     const patrons = fx.shuffle(PATRONS.map((_, i) => i)).slice(0, players + 1);
     fx.push({ kind: "turn", seat: 0 });

@@ -7,6 +7,7 @@ import { BundleError, bundleSource, CORE_TYPES, MAX_SOURCE_BYTES } from "../src/
 import { runGates, type GateFailure, type GateOptions } from "../src/gates/run.js";
 import { rules as example } from "../src/games/example/rules.js";
 import { Sandbox } from "../src/sandbox/sandbox.js";
+import { gameSource } from "./game-source.js";
 
 // Generated games look like the built-in sources, so those serve as input.
 const read = (id: string) => readFile(new URL(`../../src/games/${id}/rules.ts`, import.meta.url), "utf8");
@@ -33,7 +34,7 @@ function reproducible({ players, seed, moves }: GateFailure): void {
 
 for (const game of await discoverGames()) {
   test(`the source of ${game.meta.id} passes the gates`, async () => {
-    const report = await runGates(await read(game.meta.id), { games: 1 });
+    const report = await runGates(gameSource(game.meta.id), { games: 1 });
     assert.ok(report.ok, JSON.stringify(!report.ok && report.failure));
     assert.deepEqual(report.meta, game.meta);
   });

@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node dist/scripts/embed-csv.js",
     "start": "node dist/src/server.js",
     "test": "npm run build && tsc -p tsconfig.pure.json && node --test dist/test/*.test.js"
   },
