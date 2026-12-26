@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runBot } from "../src/gates/bot.js";
 import { runScenarios } from "../src/gates/scenarios.js";
+import { gameSource } from "./game-source.js";
 
 const read = (id: string) => readFile(new URL(`../../src/games/${id}/rules.ts`, import.meta.url), "utf8");
-const gems = await read("gems");
+const gems = gameSource("gems");
 const example = await read("example");
 
 /** A scenario test as a model would write it. */
