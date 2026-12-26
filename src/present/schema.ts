@@ -36,8 +36,18 @@ export interface Click {
 
 export type Part =
   | { type: "value"; key: string; title: string }
-  | { type: "tokens"; key: string; title: string; hideZero?: boolean; click?: Click }
-  | { type: "cards"; key: string; title: string; card: string; click?: Click }
+  | {
+      type: "tokens";
+      key: string;
+      title: string;
+      hideZero?: boolean;
+      click?: Click;
+      /** The most tokens a player may hold, shown as places to fill. */
+      limit?: number;
+      /** A stack with at least this many gives two tokens of a kind; wild ones never do. */
+      pair?: number;
+    }
+  | { type: "cards"; key: string; title: string; card: string; click?: Click; limit?: number }
   | { type: "piles"; key: string; title: string; click?: Click }
   | {
       type: "rows";
@@ -86,6 +96,8 @@ const text = rule((v) => typeof v === "string" && v.length > 0 && v.length <= 60
 const bool = rule((v) => typeof v === "boolean", "a boolean");
 const integer = rule((v) => Number.isInteger(v) && Math.abs(v as number) <= 1000, "a small integer");
 
+const amount = rule((v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_ITEMS, "a positive amount");
+
 /** An object with exactly these keys; a key ending in "?" is optional. */
 const shape =
   (fields: Record<string, Check>): Check =>
@@ -123,8 +135,8 @@ const click = shape({ fields: list(key), "glow?": list(key) });
 const base = { type: rule(() => true, ""), key, title: text };
 const PARTS: Record<string, Check> = {
   value: shape(base),
-  tokens: shape({ ...base, "hideZero?": bool, "click?": click }),
-  cards: shape({ ...base, card: key, "click?": click }),
+  tokens: shape({ ...base, "hideZero?": bool, "click?": click, "limit?": amount, "pair?": amount }),
+  cards: shape({ ...base, card: key, "click?": click, "limit?": amount }),
   piles: shape({ ...base, "click?": click }),
   rows: shape({ ...base, card: key, rowTitle: text, "click?": click, "counts?": key, "deckClick?": click }),
 };

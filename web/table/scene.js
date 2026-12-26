@@ -2,9 +2,9 @@
 // the last moves. What is shown comes from model.js, the pieces from components.js and seats.js.
 import { Application, Container, Graphics, Rectangle } from "../vendor/pixi.js";
 import { createPictures } from "./assets.js";
-import { THEME, button, cardFace, clickable, deck, stack, text, token } from "./components.js";
+import { THEME, button, cardFace, clickable, countPlate, deck, pairBadge, stack, text, token } from "./components.js";
 import { entryText } from "./log.js";
-import { details, exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
+import { details, exact, findCard, missing, pairMark, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
 import { OPPONENT, opponent, ownArea, playerCard, written } from "./seats.js";
 
 const FLIGHT_MS = 550;
@@ -15,6 +15,8 @@ const ANIMATED_MOVES = 8;
 const MAX_GHOSTS = 6;
 /** Extra moves shown as buttons on the table; more are left to the list. */
 const MAX_EXTRA = 4;
+/** The room beside a shared stack for its number and mark. */
+const BESIDE = 44;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const clamp = (value, from, to) => Math.min(to, Math.max(from, value));
@@ -145,12 +147,13 @@ export async function createScene(host, { game, openList }) {
         }
       });
 
-    /** One shared stack with its count underneath; 0,0 of the stack is the bottom disc. */
+    /** One shared stack with its number and "take two" mark beside; 0,0 is the bottom disc. */
     const bankStack = (entry, x, y, d) => {
       const { id, n, moves, bank } = entry;
       const lifted = ui.lifted(bank.name, id);
-      const node = stack(ui, id, { count: n, size: d, lifted });
+      const node = stack(ui, id, { count: n, size: d, step: d * 0.11, lifted });
       if (moves.length) clickable(node, () => onToken(bank, id));
+      const pair = pairMark(table, bank, entry);
       add(node, x, y, {
         kind: "stack",
         zone: bank.name,
@@ -158,12 +161,15 @@ export async function createScene(host, { game, openList }) {
         count: n,
         playable: moves.length > 0,
         lifted,
+        pair,
         ox: -d / 2,
         oy: -d / 2,
         w: d,
         h: d,
       });
-      add(text(ui, n, { size: 21, anchor: [0.5, 0], stroke: true }), x, y + d / 2 + 3);
+      const beside = x + d / 2 + BESIDE / 2 + 6;
+      add(countPlate(ui, n, 34), beside, y + d / 2 - 17);
+      if (pair) add(pairBadge(ui, pair === "now"), beside, y + d / 2 - 56);
     };
 
     /** The confirm button of the lifted tokens, or the moves no piece stands for. */
@@ -264,7 +270,8 @@ export async function createScene(host, { game, openList }) {
       let cardW = Math.round(cardH / 1.4);
       const d = 88;
       const bankColumns = shared.length > 3 ? 2 : 1;
-      const bankW = shared.length ? bankColumns * d + (bankColumns - 1) * 30 : 0;
+      const cell = d + 6 + BESIDE;
+      const bankW = shared.length ? bankColumns * cell + (bankColumns - 1) * 24 : 0;
       const sideColumns = sideCards.length ? Math.ceil(sideCards.length / rowCount) : 0;
       const widthOf = (cw) =>
         columns * (cw + gapX) - gapX + (sideColumns ? sideColumns * (cw + gapX) - gapX : 0) + bankW;
@@ -296,7 +303,7 @@ export async function createScene(host, { game, openList }) {
         const step = Math.min(cardH + gapY, (ownTop - 36 - top) / lines);
         table.banks.forEach((bank) => zoneBox(bank.name, x, top, bankW, lines * step));
         shared.forEach((entry, i) =>
-          bankStack(entry, x + d / 2 + (i % bankColumns) * (d + 30), top + Math.floor(i / bankColumns) * step + step - d / 2 - 40, d),
+          bankStack(entry, x + d / 2 + (i % bankColumns) * (cell + 24), top + Math.floor(i / bankColumns) * step + step - d / 2 - 8, d),
         );
       }
       const actionsX = shared.length ? x + bankW / 2 : W / 2;
@@ -338,12 +345,12 @@ export async function createScene(host, { game, openList }) {
       }
       if (shared.length) {
         const per = Math.min(6, shared.length);
-        const d = Math.min(92, (W - 32) / per - 18);
         const step = (W - 16) / per;
+        const d = Math.min(92, step - BESIDE - 10);
         const lines = Math.ceil(shared.length / per);
         table.banks.forEach((bank) => zoneBox(bank.name, 8, y, W - 16, lines * (d + 90)));
         shared.forEach((entry, i) =>
-          bankStack(entry, 8 + (i % per) * step + step / 2, y + Math.floor(i / per) * (d + 90) + d / 2 + 66, d),
+          bankStack(entry, 8 + (i % per) * step + (step - BESIDE - 6) / 2, y + Math.floor(i / per) * (d + 90) + d / 2 + 66, d),
         );
         y += lines * (d + 100);
       }
