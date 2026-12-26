@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createApp } from "../src/server.js";
+import { Tables } from "../src/tables.js";
 
 const server = createApp();
 
@@ -126,4 +127,21 @@ test("asset references carry a version that follows the file contents", async ()
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test("with a delay bots answer one move at a time", async () => {
+  const tables = new Tables({ botDelayMs: 20 });
+  const [human] = await tables.create("example", [false, true, true]);
+  const before = (await tables.view(human!.token))!;
+  assert.equal(before.toMove, 0);
+  const after = await tables.move(human!.token, before.version, 0);
+  assert.equal(after.version, before.version + 1); // only the player's own move so far
+  assert.equal(after.toMove, 1);
+  let seen = after;
+  for (let i = 0; i < 200 && seen.toMove !== 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    seen = (await tables.view(human!.token))!;
+  }
+  assert.equal(seen.toMove, 0);
+  assert.ok(seen.version > after.version);
 });

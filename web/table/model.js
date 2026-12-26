@@ -26,17 +26,6 @@ export function verb(option) {
 }
 
 /** How many kinds of move the hint at the own area names. */
-const MAX_HINTS = 3;
-
-/** What can be done now, e.g. "Weź, kup albo zarezerwuj": the first word of every kind of move. */
-export function turnHint(options) {
-  const words = [...new Set(options.flatMap((o) => (typeof own(o, "label") === "string" ? [o.label.split(/[\s:]+/)[0]] : [])))]
-    .filter(Boolean)
-    .map((word, i) => (i ? word.toLowerCase() : word));
-  if (words.length > MAX_HINTS) return `${words.slice(0, MAX_HINTS).join(", ")}…`;
-  return words.length > 1 ? `${words.slice(0, -1).join(", ")} albo ${words.at(-1)}` : (words[0] ?? "");
-}
-
 /** The ids of an amounts object in the one order every screen uses: that of the symbols. */
 export function inOrder(symbols, ids) {
   const order = Object.keys(symbols);
@@ -306,7 +295,6 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
         bot: Boolean(bots[index]),
         score: into.values[0]?.value,
         goal: into.values[0]?.goal,
-        atLimit: into.banks.some((bank) => bank.limit && bank.tokens.reduce((sum, t) => sum + t.n, 0) >= bank.limit),
         values: into.values.slice(1),
         banks: into.banks,
         counts: into.piles,
@@ -322,7 +310,6 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
   markAwards(table, styles);
   for (const player of table.players) player.near = reachesGoal(table, styles, player);
   markMissing(table, seat);
-  dimUnaffordable(table);
   return {
     ...table,
     rest,
@@ -357,13 +344,6 @@ export function resourceColumns(table) {
   return inOrder(table.symbols, new Set([...colours, ...banks.flatMap((bank) => bank.ids)]))
     .sort((a, b) => wild(a) - wild(b))
     .map((id) => ({ id, pile: !wild(id) && colours.includes(id) }));
-}
-
-/** Places for a player's awards of one list: one for every such card that is in the game. */
-export function awardPlaces(table, list) {
-  const taken = table.players.flatMap((p) => p.awards).filter((l) => l.style === list.style);
-  const left = table.sides.filter((side) => side.style === list.style);
-  return [...taken, ...left].reduce((sum, l) => sum + l.cards.length, 0);
 }
 
 /**
@@ -440,15 +420,6 @@ function reachesGoal(table, styles, player) {
 }
 
 /**
- * The "take two" mark of a shared stack: null below the threshold, "now" when a move of the
- * viewing seat takes two of them, otherwise "reached". Wild tokens are never taken in pairs.
- */
-export function pairMark(table, bank, { id, n }) {
-  if (!bank.pair || n < bank.pair || own(table.symbols, id)?.wild) return null;
-  return bank.moves.some((m) => countOf(m.need, id) >= 2) ? "now" : "reached";
-}
-
-/**
  * Sets `missing` on every card with a cost, as the viewing seat sees it. Cards with a title
  * ask for owned cards, the others for tokens that own cards make cheaper. A table without
  * tokens or bought cards of the seat does not say what is missing.
@@ -465,21 +436,6 @@ function markMissing(table, seat) {
   table.rows.forEach((row) => row.cards.forEach(mark));
   table.sides.forEach((side) => side.cards.forEach(mark));
   player.hands.forEach((hand) => hand.cards.forEach(mark));
-}
-
-/**
- * A frame only points something out while few cards have it. When most market cards can be
- * bought, the frames go and the cards that cannot be are dimmed instead.
- */
-function dimUnaffordable(table) {
-  const market = table.rows.flatMap((row) => row.cards);
-  if (!market.length || market.filter((c) => c.glow).length * 2 <= market.length) return;
-  const reserved = table.players[table.seat]?.hands.flatMap((hand) => hand.cards) ?? [];
-  for (const card of [...market, ...reserved]) {
-    if (card.hidden) continue;
-    card.dim = !card.glow;
-    card.glow = false;
-  }
 }
 
 /**

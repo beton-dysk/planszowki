@@ -79,46 +79,6 @@ export function entries(moves, tables) {
   });
 }
 
-/** A long backlog is cut to its newest entries. */
-const MAX_RECENT = 12;
-
-/** Parts of one turn that say the same thing, such as two tokens given back, become one. */
-function joined(parts) {
-  const out = [];
-  for (const part of parts) {
-    const same = part.pieces.every((p) => p.kind === "token") && out.find((o) => o.kind === part.kind && o.words === part.words);
-    if (!same) {
-      out.push({ ...part, pieces: [...part.pieces] });
-      continue;
-    }
-    for (const piece of part.pieces) {
-      const at = same.pieces.findIndex((p) => p.id === piece.id);
-      if (at < 0) same.pieces.push(piece);
-      else same.pieces[at] = { ...piece, count: same.pieces[at].count + piece.count };
-    }
-  }
-  return out;
-}
-
-/**
- * The entries of the other players since the previous turn of `seat`, oldest first. `deciding`
- * says that the seat is to move: moves it has already made in this turn do not count as the
- * previous one. The moves of one turn are one entry.
- */
-export function sinceMyTurn(list, seat, deciding) {
-  let end = list.length;
-  while (deciding && end > 0 && list[end - 1].seat === seat) end--;
-  let start = end;
-  while (start > 0 && list[start - 1].seat !== seat) start--;
-  const turns = [];
-  for (const entry of list.slice(start, end)) {
-    const last = turns.at(-1);
-    if (last?.seat === entry.seat) turns[turns.length - 1] = { ...last, parts: [...last.parts, ...entry.parts] };
-    else turns.push(entry);
-  }
-  return turns.slice(-MAX_RECENT).map((turn) => ({ ...turn, parts: joined(turn.parts) }));
-}
-
 const capital = (words) => `${words[0].toUpperCase()}${words.slice(1)}`;
 
 /** The words of an entry without its pictures; `name(seat)` names a player. */

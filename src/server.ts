@@ -233,7 +233,11 @@ export function createApp(
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.APP_PORT || 3000);
-  const server = createApp();
+  // Bots move one at a time, at a pace a person can follow.
+  const botDelayMs = Number(process.env.BOT_DELAY_MS ?? 1500);
+  const designs = new DesignApi();
+  const generator = new GenerateApi(designs);
+  const server = createApp(DEFAULT_WEB_DIR, new Tables({ botDelayMs }, generator.games), designs, generator);
   server.listen(port, () => console.log(`Listening on port ${port}`));
   // Node runs as PID 1 in the container: without handlers `docker stop` waits for the kill timeout.
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
