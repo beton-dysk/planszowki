@@ -382,3 +382,24 @@ test("without a score goal the score is never marked", () => {
   assert.equal(table.players[0].goal, undefined);
   assert.equal(table.players[0].near, false);
 });
+
+test("the strip holds every move of the others since the previous turn", () => {
+  const list = [1, 0, 1, 2, 3].map((seat, version) => ({ seat, version, parts: [] as any[] }));
+  const seats = (entries: any[]) => entries.map((e) => e.seat);
+  assert.deepEqual(seats(log.sinceMyTurn(list, 0, true)), [1, 2, 3], "a whole round");
+  assert.deepEqual(seats(log.sinceMyTurn([...list, { seat: 0, parts: [] }], 0, true)), [1, 2, 3], "a turn of two moves");
+  assert.deepEqual(seats(log.sinceMyTurn([...list, { seat: 0, parts: [] }], 0, false)), [], "nobody has moved yet");
+  assert.deepEqual(seats(log.sinceMyTurn(list.slice(0, 1), 0, true)), [1], "before the first turn");
+
+  const back = { kind: "discard", words: "oddaje", pieces: [{ kind: "token", id: "a", count: 1 }] };
+  const turn = log.sinceMyTurn([{ seat: 1, parts: [back] }, { seat: 1, parts: [back] }], 0, true);
+  assert.equal(turn.length, 1, "the moves of one turn are one entry");
+  assert.deepEqual(turn[0].parts, [{ ...back, pieces: [{ kind: "token", id: "a", count: 2 }] }]);
+});
+
+test("the turn hint names each kind of move once, without resources", () => {
+  const options = ["Weź: a, b", "Weź 2× a", "Kup: x", "Zarezerwuj: x", "Kup z rezerwy: y"].map((label) => ({ label }));
+  assert.equal(model.turnHint(options), "Weź, kup albo zarezerwuj");
+  assert.equal(model.turnHint(options.slice(0, 2)), "Weź");
+  assert.equal(model.turnHint([]), "");
+});

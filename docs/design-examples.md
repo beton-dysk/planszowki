@@ -14,7 +14,7 @@ matters for a decision and is in doubt.
 - **Reflex.** Draw a bordered panel around each, like blocks of a web page.
 - **What it misses.** Frames compete with the pieces and make a table look like a blog. Then a
   frame can no longer say anything.
-- **Decision.** Zones are separated by spacing only. Only the player to move gets a light.
+- **Decision.** Zones are separated by spacing only. Only the player to move gets a light (see E6).
 - **Principle.** Spacing groups; a highlight is kept for what it means.
 - **Also applies to.** Any new area: history, awards, reserve.
 
@@ -60,6 +60,20 @@ matters for a decision and is in doubt.
   [presentation.md](presentation.md).
 - **Principle.** Game knowledge is data, not code.
 - **Also applies to.** Order of resources, the number of cost places on a card.
+
+## E6. A light for the player to move
+
+- **Situation.** Zones hold the market, the bank and the players; one of the players is to move.
+  This corrects E1: zones may be delimited.
+- **Reflex.** Frame the active area with an outline, or forbid every area because of E1.
+- **What it misses.** What was rejected is a single column of boxes, not zones as such. An
+  outline is one more frame, and a small sign in a corner does not change how the screen looks.
+- **Decision.** Areas may delimit a zone, with implied boundaries preferred over drawn ones.
+  Turn and ownership are a soft light on the background behind the player to move, which fades
+  into the plain table when it is not their turn. No outlines. The own area dims on the turns
+  of others, and a tab on its edge nearest the table says whose turn it is.
+- **Principle.** A state of the whole game changes the whole screen.
+- **Also applies to.** Any "whose is it" signal: a shared choice, the winner, a passed player.
 
 ## Fixed constraints
 

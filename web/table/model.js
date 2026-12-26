@@ -25,6 +25,18 @@ export function verb(option) {
   return head.length <= 24 ? head : head.split(" ")[0];
 }
 
+/** How many kinds of move the hint at the own area names. */
+const MAX_HINTS = 3;
+
+/** What can be done now, e.g. "Weź, kup albo zarezerwuj": the first word of every kind of move. */
+export function turnHint(options) {
+  const words = [...new Set(options.flatMap((o) => (typeof own(o, "label") === "string" ? [o.label.split(/[\s:]+/)[0]] : [])))]
+    .filter(Boolean)
+    .map((word, i) => (i ? word.toLowerCase() : word));
+  if (words.length > MAX_HINTS) return `${words.slice(0, MAX_HINTS).join(", ")}…`;
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} albo ${words.at(-1)}` : (words[0] ?? "");
+}
+
 /** The ids of an amounts object in the one order every screen uses: that of the symbols. */
 export function inOrder(symbols, ids) {
   const order = Object.keys(symbols);
