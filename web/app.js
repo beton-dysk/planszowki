@@ -2,7 +2,7 @@
 import { mark, replay } from "./animate.js";
 import { el, optionLabel, renderTable, tree } from "./render.js";
 
-const POLL_MS = 2000;
+const POLL_MS = 700;
 /** Sentences the log keeps. */
 const LOG_LINES = 8;
 

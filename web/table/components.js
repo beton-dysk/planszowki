@@ -151,18 +151,13 @@ export function notice(ui, words) {
 /**
  * A physical stack of `count` tokens; 0,0 is the centre of the bottom disc. It is a pile of
  * solid discs: each one sticks out by `step` below the next and has one bright edge, so that
- * they can be counted by eye. Only a disc with nothing on it shows the token's face. An
- * empty stack keeps a dim token in its place.
+ * they can be counted by eye. Only a disc with nothing on it shows the token's face.
  */
 export function stack(ui, id, { count, size, step = size * 0.13, lifted = 0 }) {
   const node = new Container();
   const shown = Math.min(count, 12);
-  if (!(shown > 0)) {
-    const ghost = token(ui, id, size);
-    ghost.alpha = 0.22;
-    node.addChild(ghost);
-    return node;
-  }
+  // Nothing held: nothing drawn; the place stays because the column does.
+  if (!(shown > 0)) return node;
   const rise = Math.min(step, (step * 6) / Math.max(1, shown - 1));
   node.addChild(new Graphics().ellipse(0, size * 0.42, size * 0.54, size * 0.16).fill({ color: "#000000", alpha: 0.35 }));
   const raised = Math.max(0, Math.min(lifted, shown));
@@ -197,30 +192,14 @@ export function countPlate(ui, n, size) {
   return node;
 }
 
-/** The "take two" mark, centred on 0,0; it has the accent only while it can be done now. */
-export function pairBadge(ui, now) {
-  const color = now ? THEME.can : THEME.quiet;
-  return new Container({
-    children: [
-      new Graphics().roundRect(-22, -14, 44, 28, 14).fill(THEME.zone).stroke({ color, width: now ? 3 : 1.5 }),
-      text(ui, "×2", { size: 18, color, anchor: [0.5, 0.52], font: THEME.digits }),
-    ],
-  });
-}
-
-/** A round place for an award, centred on 0,0: a crown once it is taken. */
-export function awardSlot(ui, taken, size) {
-  const node = new Container();
-  const circle = new Graphics().circle(0, 0, size / 2);
-  if (!taken) {
-    node.addChild(circle.fill({ color: "#ffffff", alpha: 0.03 }).stroke({ color: THEME.quiet, width: 1.5, alpha: 0.6 }));
-    return node;
-  }
+/** A taken award, centred on 0,0: a crown. */
+export function awardSlot(ui, size) {
   const crown = new Graphics().path(new GraphicsPath(SHAPES.crown)).fill(THEME.cream);
   crown.pivot.set(12, 12);
   crown.scale.set((size * 0.6) / 24);
-  node.addChild(circle.fill(THEME.zoneActive).stroke({ color: THEME.cream, width: 2 }), crown);
-  return node;
+  return new Container({
+    children: [new Graphics().circle(0, 0, size / 2).fill(THEME.zoneActive).stroke({ color: THEME.cream, width: 2 }), crown],
+  });
 }
 
 /** The size of one award in the list of awards. */
@@ -229,17 +208,12 @@ export const AWARD = { width: 300, height: 92 };
 /**
  * An award and how far the viewing seat is with it: a round badge with its points, its name
  * and one card-shaped piece for every card asked for, filled when owned, grouped by colour.
- * `card` null is the empty place of a taken award. 0,0 is the top left.
+ * `card` null is a taken award and draws nothing. 0,0 is the top left.
  */
 export function awardRow(ui, card, needs = []) {
   const node = new Container();
   const middle = AWARD.height / 2;
-  if (!card) {
-    const empty = awardSlot(ui, false, 68);
-    empty.position.set(36, middle);
-    node.addChild(empty);
-    return node;
-  }
+  if (!card) return node;
   if (card.glow) node.addChild(canFrame(AWARD.width, AWARD.height, 40));
   const crown = new Graphics().path(new GraphicsPath(SHAPES.crown)).fill(THEME.cream);
   crown.pivot.set(12, 12);
@@ -320,8 +294,7 @@ function header(ui, card, width, height, radius) {
 
 /**
  * The amounts of a card in the fixed order of the symbols, each as symbol and number. A cost
- * paid with tokens has round markers, one that asks for cards has card-shaped ones. An
- * amount the viewing seat does not have yet stands on a dark pill.
+ * paid with tokens has round markers, one that asks for cards has card-shaped ones.
  */
 function costs(ui, card, width, height, top) {
   const node = new Container();
@@ -340,10 +313,7 @@ function costs(ui, card, width, height, top) {
   columns.forEach((id, i) => {
     const x = x0 + i * slot;
     const n = amounts.get(id);
-    if (n === undefined) {
-      node.addChild(new Graphics().circle(x, markerY, Math.max(1, size * 0.09)).fill({ color: THEME.ink, alpha: 0.2 }));
-      return;
-    }
+    if (n === undefined) return;
     if (square) {
       const card = cardMarker(ui, id, size * 0.84, size * 1.1);
       card.position.set(x, markerY);
@@ -354,15 +324,46 @@ function costs(ui, card, width, height, top) {
       symbol.position.set(x, markerY);
       node.addChild(symbol);
     }
-    const missing = card.missing?.[id] > 0;
-    const amount = text(ui, n, { size: digits, color: missing ? THEME.cream : THEME.ink, anchor: [0.5, 0.5], font: THEME.digits });
+    const amount = text(ui, n, { size: digits, color: THEME.ink, anchor: [0.5, 0.5], font: THEME.digits });
     amount.position.set(x, numberY);
-    if (missing) {
-      const w = Math.min(slot - 1, Math.max(amount.width + 6, digits * 0.82));
-      node.addChild(new Graphics().roundRect(x - w / 2, numberY - digits * 0.57, w, digits * 1.14, digits * 0.28).fill(THEME.ink));
-    }
     node.addChild(amount);
   });
+  return node;
+}
+
+/**
+ * What the viewing seat still lacks for a card, over its picture; shown while the pointer is
+ * on the card.
+ */
+function lacking(ui, card, width, height) {
+  const entries = inOrder(ui.symbols, Object.keys(card.missing ?? {})).filter((id) => card.missing[id] > 0);
+  if (!entries.length) return null;
+  const node = new Container();
+  const size = Math.min(width * 0.2, (width * 0.9) / (entries.length * 1.9));
+  const y = height * 0.5;
+  node.addChild(new Graphics().roundRect(width * 0.04, y - size * 1.9, width * 0.92, size * 3, 8).fill({ color: THEME.ink, alpha: 0.94 }));
+  const head = text(ui, "brakuje", { size: size * 0.75, color: THEME.cream, anchor: [0.5, 0.5], font: THEME.digits });
+  head.position.set(width / 2, y - size * 1.15);
+  node.addChild(head);
+  let x = width / 2 - (entries.length * size * 1.9) / 2;
+  for (const id of entries) {
+    if (card.title === undefined) {
+      node.addChild(new Graphics().circle(x + size / 2, y, size / 2).fill(colorOf(ui, id)).stroke({ color: THEME.cream, width: 1 }));
+      const symbol = mark(ui, id, size * 0.64);
+      symbol.position.set(x + size / 2, y);
+      node.addChild(symbol);
+    } else {
+      const marker = cardMarker(ui, id, size * 0.8, size * 1.05, { edge: THEME.cream });
+      marker.position.set(x + size / 2, y);
+      node.addChild(marker);
+    }
+    const amount = text(ui, card.missing[id], { size, color: THEME.cream, anchor: [0, 0.5], font: THEME.digits });
+    amount.position.set(x + size * 1.08, y);
+    node.addChild(amount);
+    x += size * 1.9;
+  }
+  node.eventMode = "none";
+  node.visible = false;
   return node;
 }
 
@@ -407,7 +408,6 @@ export function cardFace(ui, card, width, height) {
       points.position.set(width / 2, band + (height - band) / 2);
       node.addChild(points);
     }
-    if (card.dim) node.addChild(new Graphics().roundRect(0, 0, width, height, radius).fill({ color: THEME.table, alpha: 0.6 }));
     return node;
   }
 
@@ -443,43 +443,24 @@ export function cardFace(ui, card, width, height) {
     node.addChild(title);
   }
   if (card.cost.length) node.addChild(costs(ui, card, width, height, costTop));
-  if (card.dim) node.addChild(new Graphics().roundRect(0, 0, width, height, radius).fill({ color: THEME.table, alpha: 0.6 }));
+  const hint = lacking(ui, card, width, height);
+  if (hint) {
+    node.addChild(hint);
+    node.eventMode = "static";
+    node.on("pointerover", () => (hint.visible = true));
+    node.on("pointerout", () => (hint.visible = false));
+  }
   return node;
 }
 
-/** A dashed rounded box: the place of something that is not there. */
-export function dashed(width, height, radius) {
-  const g = new Graphics();
-  const dash = 9;
-  const gap = 7;
-  const side = (x0, y0, x1, y1) => {
-    const length = Math.hypot(x1 - x0, y1 - y0);
-    for (let at = 0; at < length; at += dash + gap) {
-      const to = Math.min(length, at + dash);
-      g.moveTo(x0 + ((x1 - x0) * at) / length, y0 + ((y1 - y0) * at) / length).lineTo(
-        x0 + ((x1 - x0) * to) / length,
-        y0 + ((y1 - y0) * to) / length,
-      );
-    }
-  };
-  side(radius, 0, width - radius, 0);
-  side(width, radius, width, height - radius);
-  side(width - radius, height, radius, height);
-  side(0, height - radius, 0, radius);
-  return g.stroke({ color: THEME.quiet, width: 2, alpha: 0.55 });
-}
-
 /**
- * A face-down deck with the number of cards left. It gets thicker with every five cards,
- * each edge below the top card standing for them; an empty deck leaves a dashed place.
+ * A face-down deck with the number of cards left in its middle. It gets thicker with every five
+ * cards, each edge below the top card standing for them; an empty deck draws nothing.
  */
 export function deck(ui, { art, n }, width, height) {
   const node = new Container();
   const radius = width * 0.067;
-  if (!(n > 0)) {
-    node.addChild(dashed(width, height, radius));
-    return node;
-  }
+  if (!(n > 0)) return node;
   const layers = deckLayers(n);
   const edge = width * 0.022;
   const w = width - layers * edge;
@@ -493,14 +474,9 @@ export function deck(ui, { art, n }, width, height) {
     );
   }
   node.addChild(back(ui, art, w, h, radius));
-  // A count is a helper: it stays smaller than the numbers of a cost.
-  const left = text(ui, `zostało ${n}`, { size: width * 0.11, anchor: [0.5, 0.5], font: THEME.digits });
-  left.position.set(w / 2, h - width * 0.13);
-  const plate = Math.min(w - 6, left.width + width * 0.12);
-  node.addChild(
-    new Graphics().roundRect((w - plate) / 2, left.y - width * 0.085, plate, width * 0.17, width * 0.05).fill({ color: THEME.ink, alpha: 0.9 }),
-    left,
-  );
+  const left = text(ui, n, { size: width * 0.22, anchor: [0.5, 0.5], stroke: true, font: THEME.digits });
+  left.position.set(w / 2, h / 2);
+  node.addChild(left);
   return node;
 }
 
@@ -514,10 +490,7 @@ export const pileRise = (count, step, most) => Math.max(0, count - 1) * Math.min
 export function pile(ui, id, { count, width, height, step = height * 0.12, most = height * 0.6 }) {
   const node = new Container();
   const radius = width * 0.09;
-  if (!count) {
-    node.addChild(new Graphics().roundRect(0, 0, width, height, radius).fill({ color: "#ffffff", alpha: 0.05 }));
-    return node;
-  }
+  if (!count) return node;
   const each = count > 1 ? pileRise(count, step, most) / (count - 1) : 0;
   for (let i = count - 1; i >= 0; i--) {
     const y = -i * each;

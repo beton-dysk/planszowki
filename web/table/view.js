@@ -1,7 +1,7 @@
 // The seat page with a canvas table: the canvas fills the window, and a folding menu keeps
 // the same game as text, with a button for every legal move. Game data only goes in as text.
 import { el, icon, optionLabel, tree } from "../render.js";
-import { entries, entryText, sinceMyTurn } from "./log.js";
+import { entries, entryText } from "./log.js";
 import { buildTable } from "./model.js";
 import { createScene } from "./scene.js";
 
@@ -72,8 +72,6 @@ export async function createBoard(presentation) {
   let gone = false;
   /** The newest move in the log. */
   let logged = 0;
-  /** Every entry of the log, the oldest first. */
-  const log = [];
   let announceTimer;
 
   const asset = (art) => `/assets/${presentation.game}/${art}.svg`;
@@ -136,7 +134,6 @@ export async function createBoard(presentation) {
       );
       logged = Math.max(logged, data.version);
       for (const entry of added) lines.prepend(line(entry, name));
-      log.push(...added);
       if (fresh.length) {
         scene.lock();
         drawer.open = false;
@@ -147,14 +144,14 @@ export async function createBoard(presentation) {
       if (gone) return;
       previous = table;
       const info = { version: data.version, toMove: data.toMove, result: data.result, status, play };
-      await scene.show(table, info, fresh, sinceMyTurn(log, data.seat, data.toMove === data.seat));
+      await scene.show(table, info, fresh);
       if (gone) return;
       if (fresh.length) celebrate(added, name);
       heading.textContent = data.game.title;
       state.replaceChildren(`Jesteś: gracz ${data.seat + 1}. `, el("strong", {}, status));
       if (!fresh.length) news.textContent = status;
       else news.textContent += ` ${status}`;
-      summary.textContent = `Co mogę zrobić (${data.options.length})`;
+      summary.textContent = "Co mogę zrobić";
       moves.replaceChildren(
         ...data.options.map((option, index) => {
           const button = el("button", { type: "button" }, optionLabel(option, index));

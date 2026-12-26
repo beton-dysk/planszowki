@@ -75,6 +75,20 @@ matters for a decision and is in doubt.
 - **Principle.** A state of the whole game changes the whole screen.
 - **Also applies to.** Any "whose is it" signal: a shared choice, the winner, a passed player.
 
+## E7. Less on the screen
+
+- **Situation.** A redesign followed the design method closely: recap of bot moves, places for
+  everything that is not there yet, limit dots, "x2" marks, dark plates under missing costs.
+- **Reflex.** Every quantity, limit and event gets its own mark.
+- **What it misses.** The goal is simplicity. The marks bury the pieces a player decides on.
+  This corrects E3 (limits as empty places) and E6 (no outlines, a dimmed own area).
+- **Decision.** For every element ask which decision gets worse without it; if none, remove it.
+  Empty is empty. A limit appears only when it is near. What is missing for a card shows on
+  hover. Players have frames. Bots play one after another at a human pace. Nothing new is added
+  without asking. The owner's words outrank the method.
+- **Principle.** Show what a decision needs, when it needs it.
+- **Also applies to.** Every game and every screen.
+
 ## Fixed constraints
 
 - Code, comments and docs are English; text shown to players is Polish.

@@ -95,27 +95,6 @@ test("cards of the viewing seat and the market say what that seat is missing", (
   assert.deepEqual(table.columns, ["cinnabar", "lapis", "malachite", "ochre", "soot"], "a place per resource");
 });
 
-test("when most of the market can be bought, the rest is dimmed instead of framing", () => {
-  const card = (id: number) => ({ id, tier: 0, bonus: "lapis", points: 0, cost: { lapis: 1 } });
-  const view = { market: [[card(1), card(2), card(3), card(4)]] };
-  const cards = (buyable: number[]) => {
-    const options = buyable.map((id) => ({ type: "buy", card: id }));
-    return model.buildTable(gems(), view, { seat: 0, options }).rows[0].cards;
-  };
-  assert.deepEqual(cards([1, 2]).map((c: any) => [c.glow, c.dim ?? false]), [
-    [true, false],
-    [true, false],
-    [false, false],
-    [false, false],
-  ]);
-  assert.deepEqual(cards([1, 2, 3]).map((c: any) => [c.glow, c.dim]), [
-    [false, false],
-    [false, false],
-    [false, false],
-    [false, true],
-  ]);
-});
-
 test("a deck gets thicker with the cards left", () => {
   const layers = [0, 3, 13, 23].map(model.deckLayers);
   assert.deepEqual(layers, [0, 1, 3, 5]);
@@ -293,36 +272,11 @@ test("every resource keeps a column, the wild one last, with nothing and with a 
   }
 });
 
-test("the limits of the presentation reach the table, and every award has a place", () => {
+test("the limits of the presentation reach the table", () => {
   const table = model.buildTable(gems(), holding(4, {}), { seat: 0, options: [] });
   const me = table.players[0];
   assert.equal(me.banks[0].limit, 10);
   assert.equal(me.hands[0].limit, 3);
-  assert.equal(model.awardPlaces(table, me.awards[0]), 1);
-});
-
-test("a stack is marked from the pair threshold, with the accent only when two can be taken", () => {
-  const options = [{ type: "takeTwo", color: "lapis" }, { type: "take", colors: ["cinnabar", "lapis"] }];
-  const mark = (n: number, id: string) => {
-    const table = model.buildTable(gems(), holding(n, {}), { seat: 0, options });
-    const [bank] = table.banks;
-    return model.pairMark(table, bank, bank.tokens.find((t: any) => t.id === id));
-  };
-  assert.equal(mark(3, "lapis"), null);
-  assert.equal(mark(4, "lapis"), "now");
-  assert.equal(mark(4, "cinnabar"), "reached");
-  assert.equal(mark(5, "gold"), null, "a wild token is never taken in pairs");
-});
-
-test("a presentation without hints marks no pair and no limit", () => {
-  const plain = gems();
-  for (const zone of plain.zones) {
-    delete zone.pair;
-    for (const part of zone.parts ?? []) delete part.limit;
-  }
-  const table = model.buildTable(plain, holding(7, {}), { seat: 0, options: [] });
-  assert.equal(table.players[0].banks[0].limit, undefined);
-  assert.equal(model.pairMark(table, table.banks[0], table.banks[0].tokens[0]), null);
 });
 
 /** A gems view of two seats: seat 0 owns `mine`, seat 1 owns `theirs` and may hold hidden cards. */
@@ -369,12 +323,6 @@ test("the score is marked only when the next move can reach the goal", () => {
   assert.equal(near({ score: 10, reserved: [{ id: null, tier: 2 }], tokens: { lapis: 9 } }), false, "a hidden card is not counted");
 });
 
-test("the token limit is flagged only once it is reached", () => {
-  const limit = (tokens: Record<string, number>) => model.buildTable(gems(), holding(4, tokens), { seat: 0, options: [] }).players[0].atLimit;
-  assert.equal(limit({ soot: 9 }), false);
-  assert.equal(limit({ soot: 9, gold: 1 }), true);
-});
-
 test("without a score goal the score is never marked", () => {
   const plain = gems();
   for (const zone of plain.zones) for (const part of zone.parts ?? []) delete part.goal;
@@ -383,23 +331,3 @@ test("without a score goal the score is never marked", () => {
   assert.equal(table.players[0].near, false);
 });
 
-test("the strip holds every move of the others since the previous turn", () => {
-  const list = [1, 0, 1, 2, 3].map((seat, version) => ({ seat, version, parts: [] as any[] }));
-  const seats = (entries: any[]) => entries.map((e) => e.seat);
-  assert.deepEqual(seats(log.sinceMyTurn(list, 0, true)), [1, 2, 3], "a whole round");
-  assert.deepEqual(seats(log.sinceMyTurn([...list, { seat: 0, parts: [] }], 0, true)), [1, 2, 3], "a turn of two moves");
-  assert.deepEqual(seats(log.sinceMyTurn([...list, { seat: 0, parts: [] }], 0, false)), [], "nobody has moved yet");
-  assert.deepEqual(seats(log.sinceMyTurn(list.slice(0, 1), 0, true)), [1], "before the first turn");
-
-  const back = { kind: "discard", words: "oddaje", pieces: [{ kind: "token", id: "a", count: 1 }] };
-  const turn = log.sinceMyTurn([{ seat: 1, parts: [back] }, { seat: 1, parts: [back] }], 0, true);
-  assert.equal(turn.length, 1, "the moves of one turn are one entry");
-  assert.deepEqual(turn[0].parts, [{ ...back, pieces: [{ kind: "token", id: "a", count: 2 }] }]);
-});
-
-test("the turn hint names each kind of move once, without resources", () => {
-  const options = ["Weź: a, b", "Weź 2× a", "Kup: x", "Zarezerwuj: x", "Kup z rezerwy: y"].map((label) => ({ label }));
-  assert.equal(model.turnHint(options), "Weź, kup albo zarezerwuj");
-  assert.equal(model.turnHint(options.slice(0, 2)), "Weź");
-  assert.equal(model.turnHint([]), "");
-});

@@ -4,8 +4,8 @@
 // onCard(card), onPlayer(seat), winners }. Every piece is registered, so that clicks, flights and tests
 // can find it by zone and id.
 import { Container, Graphics } from "../vendor/pixi.js";
-import { THEME, awardSlot, cardFace, clickable, countPlate, dashed, notice, pile, pileRise, scoreMark, stack, text } from "./components.js";
-import { awardPlaces, resourceColumns } from "./model.js";
+import { THEME, awardSlot, cardFace, clickable, countPlate, notice, pile, pileRise, scoreMark, stack, text } from "./components.js";
+import { resourceColumns } from "./model.js";
 
 export const playerName = (player) => `Gracz ${player.seat + 1}`;
 
@@ -119,14 +119,14 @@ export function opponent(ui, player) {
 
   const top = new Container();
   place(ui, top, order(ui, player, 14), 14, 18);
-  const name = text(ui, `${playerName(player)}${player.bot ? " (bot)" : ""}`, { size: 18, anchor: [0, 0.5] });
+  const name = text(ui, playerName(player), { size: 18, anchor: [0, 0.5] });
   place(ui, top, name, 34, 18);
   let x = 34 + name.width + 10;
   if (player.score !== undefined) x += score(ui, top, player, x, 18, { size: 30, left: true }) + 10;
   for (const list of player.awards) {
     zone(ui, top, list.name, x, 6, 24, 24);
     for (const card of list.cards) {
-      place(ui, top, awardSlot(ui, true, 24), x + 12, 18, {
+      place(ui, top, awardSlot(ui, 24), x + 12, 18, {
         kind: "card",
         zone: list.name,
         id: card.id,
@@ -140,8 +140,8 @@ export function opponent(ui, player) {
       x += 27;
     }
   }
-  if (player.atLimit) {
-    const warning = notice(ui, "limit żetonów");
+  for (const { held, limit } of nearLimit(player)) {
+    const warning = notice(ui, `żetony ${held} z ${limit}`);
     place(ui, top, warning, x + 4, 18, { kind: "limit", zone: `player:${s}`, id: s, oy: -11, w: warning.width, h: 22 });
     x += 4 + warning.width;
   }
@@ -231,51 +231,49 @@ export function columns(ui, parent, player, sizes = COLUMN) {
 /** The width of the token limit and the awards. */
 const HOLDINGS = 230;
 
-/** A limit as places in two groups of five, filled by the tokens held. */
-function limitDots(ui, held, limit) {
-  const g = new Graphics();
-  const places = Math.max(limit, held);
-  const dense = places > 20;
-  const perRow = dense ? 20 : 10;
-  const pitch = dense ? 10.5 : 20;
-  const radius = pitch * 0.4;
-  for (let i = 0; i < places; i++) {
-    const column = i % perRow;
-    g.circle(column * pitch + Math.floor(column / 5) * pitch * 0.6 + radius + 1, Math.floor(i / perRow) * pitch, radius);
-    // Beyond the limit: tokens that have to be given back.
-    if (i >= limit) g.fill(THEME.table).stroke({ color: THEME.cream, width: 3 });
-    else if (i < held) g.fill(THEME.cream);
-    else g.fill({ color: "#ffffff", alpha: 0.03 }).stroke({ color: THEME.quiet, width: 1.5 });
-  }
-  return g;
-}
+/** A limit is worth showing only when it is this close. */
+const LIMIT_MARGIN = 2;
 
-/** The token limit above the places for awards. */
+/** The token banks of `player` whose limit is near, with how many tokens they hold. */
+const nearLimit = (player) =>
+  player.banks
+    .filter((bank) => bank.limit)
+    .map((bank) => ({ limit: bank.limit, held: bank.tokens.reduce((sum, t) => sum + t.n, 0) }))
+    .filter(({ held, limit }) => held >= limit - LIMIT_MARGIN);
+
+/** The token limit when it is near, above the awards the player has taken. */
 function holdings(ui, player) {
   const node = new Container();
-  const label = (words, y) =>
-    place(ui, node, text(ui, words, { size: 15, color: quietFor(ui, player.seat), anchor: [0, 0.5], font: THEME.digits }), 0, y);
   let y = 24;
-  for (const bank of player.banks.filter((b) => b.limit)) {
-    const held = bank.tokens.reduce((sum, t) => sum + t.n, 0);
-    label(`żetony, limit ${bank.limit}`, y);
-    place(ui, node, limitDots(ui, held, bank.limit), 0, y + 24);
-    y += 64;
+  for (const { held, limit } of nearLimit(player)) {
+    place(ui, node, notice(ui, `żetony ${held} z ${limit}`), 0, y, {
+      kind: "limit",
+      zone: `player:${player.seat}`,
+      id: player.seat,
+      oy: -11,
+      w: 130,
+      h: 22,
+    });
+    y += 44;
   }
-  y = Math.max(y, 88);
   for (const list of player.awards) {
-    const places = Math.max(list.cards.length, awardPlaces(ui.model, list));
-    // Smaller places when there are many, so that they stay apart.
-    const size = Math.max(16, Math.min(40, Math.floor((HOLDINGS - 4 * (places - 1)) / Math.max(1, places))));
-    const step = places > 1 ? Math.min(size + 6, (HOLDINGS - size) / (places - 1)) : 0;
-    label(list.title.toLowerCase(), y);
-    zone(ui, node, list.name, 0, y + 12, HOLDINGS, size);
-    for (let i = 0; i < places; i++) {
-      const card = list.cards[i];
-      const meta = card && { kind: "card", zone: list.name, id: card.id, label: card.label, playable: false, ox: -size / 2, oy: -size / 2, w: size, h: size };
-      place(ui, node, awardSlot(ui, Boolean(card), size), size / 2 + i * step, y + 32, meta);
-    }
-    y += 68;
+    const size = 40;
+    const step = list.cards.length > 1 ? Math.min(size + 6, (HOLDINGS - size) / (list.cards.length - 1)) : 0;
+    zone(ui, node, list.name, 0, y, HOLDINGS, size);
+    list.cards.forEach((card, i) => {
+      place(ui, node, awardSlot(ui, size), size / 2 + i * step, y + size / 2, {
+        kind: "card",
+        zone: list.name,
+        id: card.id,
+        label: card.label,
+        playable: false,
+        ox: -size / 2,
+        oy: -size / 2,
+        w: size,
+        h: size,
+      });
+    });
+    y += size + 12;
   }
   return node;
 }
@@ -286,24 +284,16 @@ const handPlaces = (hand) => hand.limit ?? Math.max(1, Math.min(3, hand.cards.le
 const handWidth = (hand, { cardW, space = 10 }) => (hand.limit ?? 3) * (cardW + space) - space;
 
 /**
- * A reserve or hand in `width` units: the card faces, then the empty places. A `bare` one, of
+ * A reserve or hand in `width` units: its cards; a place with none stays empty. A `bare` one, of
  * an opponent, has only its name above the cards.
  */
 function handArea(ui, parent, hand, x, { width, cardW, cardH, y = 0, space = 10, bare = false, color = THEME.quiet }) {
   zone(ui, parent, hand.name, x, y, width, cardH);
-  const places = bare ? hand.cards.length : Math.max(hand.cards.length, handPlaces(hand));
+  const places = Math.max(hand.cards.length, bare ? 0 : handPlaces(hand));
   // More cards than fit lie over one another.
   const step = places > 1 ? Math.min(cardW + space, (width - cardW) / (places - 1)) : 0;
-  const name = (size, options) => text(ui, hand.title.toLowerCase(), { size, color, font: THEME.digits, ...options });
-  if (bare && hand.title) place(ui, parent, name(14, { anchor: [0, 1] }), x, y - 4);
-  for (let i = hand.cards.length; !bare && i < places; i++) {
-    const empty = new Container({ children: [dashed(cardW, cardH, cardW * 0.067)] });
-    if (i === hand.cards.length && hand.title) {
-      const words = name(16, { anchor: [0.5, 0.5], wrap: cardW - 8, align: "center" });
-      words.position.set(cardW / 2, cardH / 2);
-      empty.addChild(words);
-    }
-    place(ui, parent, empty, x + i * step, y);
+  if (bare && hand.title && hand.cards.length) {
+    place(ui, parent, text(ui, hand.title.toLowerCase(), { size: 14, color, anchor: [0, 1], font: THEME.digits }), x, y - 4);
   }
   hand.cards.forEach((card, i) => playerCard(ui, parent, card, x + i * step, y, cardW, cardH));
 }
@@ -329,7 +319,7 @@ export function ownArea(ui, player, { width, narrow }) {
   const resourcesWidth = columns(ui, resources, player);
 
   const side = holdings(ui, player);
-  const sideWidth = player.awards.length || player.banks.some((b) => b.limit) ? HOLDINGS : 0;
+  const sideWidth = player.awards.length || player.banks.some((b) => b.limit) ? HOLDINGS : 0; // kept even while empty
 
   const hands = new Container();
   const fixed = player.hands.map((hand) => handWidth(hand, { cardW }));

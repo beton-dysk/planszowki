@@ -2,10 +2,9 @@
 // the last moves. What is shown comes from model.js, the pieces from components.js and seats.js.
 import { Application, Container, Graphics, Rectangle, Sprite, Texture } from "../vendor/pixi.js";
 import { createPictures } from "./assets.js";
-import { AWARD, THEME, awardRow, button, cardFace, clickable, countPlate, deck, pairBadge, stack, text, token } from "./components.js";
-import { entryText } from "./log.js";
-import { awardNeeds, awardSlots, details, exact, findCard, missing, pairMark, parseZone, pieces, sameZone, toggle, turnHint, verb } from "./model.js";
-import { OPPONENT, opponent, order, ownArea, playerCard, written } from "./seats.js";
+import { AWARD, THEME, awardRow, button, cardFace, clickable, countPlate, deck, stack, text, token } from "./components.js";
+import { awardNeeds, awardSlots, details, exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
+import { OPPONENT, opponent, ownArea, playerCard, written } from "./seats.js";
 
 const FLIGHT_MS = 550;
 const PAUSE_MS = 450;
@@ -15,7 +14,7 @@ const ANIMATED_MOVES = 8;
 const MAX_GHOSTS = 6;
 /** Extra moves shown as buttons on the table; more are left to the list. */
 const MAX_EXTRA = 4;
-/** The room beside a shared stack for its number and mark. */
+/** The room beside a shared stack for its number. */
 const BESIDE = 44;
 /** Room left at the sides of the opponents for the buttons in the corners. */
 const CORNER = 108;
@@ -23,8 +22,6 @@ const CORNER = 108;
 const BUTTONS = 340;
 /** The tab on the own area that says whose turn it is. */
 const TAB_HEIGHT = 40;
-/** How much of the own area shows on the turns of others. */
-const WAITING_ALPHA = 0.5;
 /** The short movement when the turn comes to the seat. */
 const TURN_MS = 450;
 
@@ -72,8 +69,6 @@ export async function createScene(host, { game, openList, onLayout }) {
     popover: null,
     /** The seat whose pieces are shown enlarged. */
     details: null,
-    /** The log entries of the others since the previous turn of the seat. */
-    recent: [],
     latest: [],
     busy: false,
   };
@@ -193,13 +188,12 @@ export async function createScene(host, { game, openList, onLayout }) {
       add(node, x, y, { ...meta, w: AWARD.width, h: AWARD.height });
     };
 
-    /** One shared stack with its number and "take two" mark beside; 0,0 is the bottom disc. */
+    /** One shared stack with its number beside; 0,0 is the bottom disc. An empty one draws nothing. */
     const bankStack = (entry, x, y, d) => {
       const { id, n, moves, bank } = entry;
       const lifted = ui.lifted(bank.name, id);
       const node = stack(ui, id, { count: n, size: d, step: d * 0.11, lifted });
       if (moves.length) clickable(node, () => onToken(bank, id));
-      const pair = pairMark(table, bank, entry);
       add(node, x, y, {
         kind: "stack",
         zone: bank.name,
@@ -207,15 +201,13 @@ export async function createScene(host, { game, openList, onLayout }) {
         count: n,
         playable: moves.length > 0,
         lifted,
-        pair,
         ox: -d / 2,
         oy: -d / 2,
         w: d,
         h: d,
       });
       const beside = x + d / 2 + BESIDE / 2 + 6;
-      add(countPlate(ui, n, 34), beside, y + d / 2 - 17);
-      if (pair) add(pairBadge(ui, pair === "now"), beside, y + d / 2 - 56);
+      if (n) add(countPlate(ui, n, 34), beside, y + d / 2 - 17);
     };
 
     /** The confirm button of the lifted tokens, or the moves no piece stands for. */
@@ -243,55 +235,6 @@ export async function createScene(host, { game, openList, onLayout }) {
       );
     };
 
-    /** What one player did: their turn number, a few words and the pieces they speak of. */
-    const entryStrip = (entry) => {
-      const strip = new Container();
-      add(order(ui, table.players[entry.seat] ?? { seat: entry.seat }, 12), 12, 0, null, strip);
-      let at = 32;
-      const say = (words) => {
-        const node = text(ui, words, { size: 19, color: THEME.cream, anchor: [0, 0.5], font: THEME.digits });
-        add(node, at, 0, null, strip);
-        at += node.width + 8;
-      };
-      entry.parts.forEach((part, i) => {
-        if (i) at += 8;
-        say(part.words);
-        for (const piece of part.pieces) {
-          if (piece.kind === "card") {
-            add(cardFace(ui, { ...piece.card, title: undefined }, 26, 36), at, -18, null, strip);
-            at += 34;
-            continue;
-          }
-          for (let n = 0; n < Math.min(piece.count, 8); n++) {
-            add(token(ui, piece.id, 28), at + 14, 0, null, strip);
-            at += 31;
-          }
-        }
-      });
-      return { strip, width: at, label: entryText(entry, () => `gracz ${entry.seat + 1}`) };
-    };
-
-    /** Places one entry at x,y and records it for tests. */
-    const noteAt = ({ strip, width, label }, x, y, s) => {
-      strip.scale.set(s);
-      add(strip, x, y, { kind: "note", zone: "note", label, oy: -18, w: width, h: 36 });
-    };
-
-    /** Every move of the others since the previous turn, in one line from `x` on. */
-    const notes = (x, y) => {
-      const list = state.recent.map(entryStrip);
-      const gap = 26;
-      const total = list.reduce((sum, e) => sum + e.width + gap, -gap);
-      // The page's buttons stand at the right end, just below the line.
-      const right = W - BUTTONS;
-      const s = Math.min(1, (right - 12) / total);
-      let at = Math.max(12, Math.min(x, right - total * s));
-      for (const entry of list) {
-        noteAt(entry, at, y, s);
-        at += (entry.width + gap) * s;
-      }
-    };
-
     /** A soft light behind the player to move. */
     const lights = [];
     const light = (x, y, width, height) => {
@@ -305,44 +248,43 @@ export async function createScene(host, { game, openList, onLayout }) {
     };
     let tab = null;
 
-    /** Whose turn it is and what can be done, on the edge of the own area nearest the table. */
+    /** Whose turn it is, on the edge of the own area nearest the table. */
     const turnTab = (x, bottom) => {
       const mine = info.toMove === me.seat;
-      const other = table.players[info.toMove];
-      const [title, hint] = info.result
-        ? ["Koniec gry", ""]
-        : mine
-          ? ["Twoja tura", turnHint(table.options)]
-          : [`Tura: Gracz ${info.toMove + 1}`, other?.bot ? "bot gra" : "czekasz"];
+      const title = info.result ? "Koniec gry" : mine ? "Twoja tura" : `Tura: Gracz ${info.toMove + 1}`;
       const node = new Container();
       const head = text(ui, title, { size: 24, color: mine ? THEME.ink : THEME.cream, anchor: [0, 0.5] });
-      const more = text(ui, hint, { size: 17, color: mine ? THEME.ink : THEME.quiet, anchor: [0, 0.5], font: THEME.digits });
-      const width = 24 + head.width + (hint ? 18 + more.width : 0) + 24;
+      const width = 24 + head.width + 24;
       head.position.set(24, TAB_HEIGHT / 2);
-      more.position.set(24 + head.width + 18, TAB_HEIGHT / 2 + 2);
       node.addChild(
         new Graphics()
           .roundRect(0, 0, width, TAB_HEIGHT, 12)
           .rect(0, TAB_HEIGHT - 12, width, 12)
           .fill(mine ? THEME.cream : THEME.zone),
         head,
-        more,
       );
-      add(node, x, bottom - TAB_HEIGHT, { kind: "turn", zone: "turn", label: `${title} ${hint}`.trim(), w: width, h: TAB_HEIGHT });
+      add(node, x, bottom - TAB_HEIGHT, { kind: "turn", zone: "turn", label: title, w: width, h: TAB_HEIGHT });
       tab = node;
     };
 
-    /** The own area, dim while others play. */
-    const ownAt = (narrow) => {
-      const own = ownArea(ui, me, { width: W, narrow });
-      if (!info.result && info.toMove !== me.seat) own.alpha = WAITING_ALPHA;
-      return own;
+    const ownAt = (narrow) => ownArea(ui, me, { width: W, narrow });
+
+    /** The frame that says where one player ends; brighter for the player to move. */
+    const frameAt = (seat, x, y, width, height) => {
+      const active = info.toMove === seat;
+      root.addChild(
+        new Graphics()
+          .roundRect(x, y, width, height, 16)
+          .fill({ color: "#ffffff", alpha: active ? 0.06 : 0.025 })
+          .stroke({ color: active ? THEME.cream : THEME.quiet, width: active ? 2.5 : 1.5, alpha: active ? 0.95 : 0.4 }),
+      );
     };
 
     const opponentAt = (player, x, y, s) => {
       if (info.toMove === player.seat) {
         light(x + (OPPONENT.width * s) / 2, y + (OPPONENT.height * s) / 2, OPPONENT.width * s * 1.5, OPPONENT.height * s * 2.6);
       }
+      frameAt(player.seat, x - 6, y - 4, OPPONENT.width * s + 12, OPPONENT.height * s + 12);
       const node = opponent(ui, player);
       node.scale.set(s);
       add(node, x, y);
@@ -374,12 +316,11 @@ export async function createScene(host, { game, openList, onLayout }) {
       const top = 162;
       const own = me ? ownAt(false) : null;
       const ownTop = own ? H - 4 - own.boxHeight * own.scale.y : H - 148;
-      // Between the market and the own area: the moves of the others, then the turn tab.
-      const noteHeight = 36;
+      // Between the market and the own area: the turn tab.
       const rowCount = Math.max(1, rows.length);
       const gapY = 10;
       const gapX = 11;
-      let cardH = Math.min(220, Math.floor((ownTop - noteHeight - TAB_HEIGHT - top - (rowCount - 1) * gapY) / rowCount));
+      let cardH = Math.min(220, Math.floor((ownTop - TAB_HEIGHT - 8 - top - (rowCount - 1) * gapY) / rowCount));
       let cardW = Math.round(cardH / 1.4);
       const d = 88;
       const bankColumns = shared.length > 3 ? 2 : 1;
@@ -431,12 +372,12 @@ export async function createScene(host, { game, openList, onLayout }) {
       // Above the place of the page's buttons.
       actions(actionsX, ownTop - 68);
       lines(16, ownTop - 30 - 20 * writtenOut.length, 240);
-      notes(marketX, ownTop - TAB_HEIGHT - noteHeight / 2);
 
       if (own) {
         if (info.toMove === me.seat) light(W / 2, ownTop + (H - ownTop) / 2, W * 1.15, (H - ownTop) * 2.5);
+        frameAt(me.seat, 10, ownTop - 6, W - 20, H - ownTop + 4);
         add(own, 0, ownTop);
-        turnTab(marketX, ownTop);
+        turnTab(marketX, ownTop - 6);
         spot = { right: 24, bottom: ownTop - 6 };
       }
     } else {
@@ -484,18 +425,14 @@ export async function createScene(host, { game, openList, onLayout }) {
       y += 8 + lines(16, y, W - 32);
       actions(W / 2, y + 20);
       y += 48 * Math.max(1, Math.min(extra.length, MAX_EXTRA));
-      for (const entry of state.recent.map(entryStrip)) {
-        const s = Math.min(1, (W - 24) / entry.width);
-        noteAt(entry, (W - entry.width * s) / 2, y + 16, s);
-        y += 44;
-      }
       if (me) {
         const own = ownAt(true);
         turnTab(16, y + 8 + TAB_HEIGHT);
         y += TAB_HEIGHT;
         if (info.toMove === me.seat) light(W / 2, y + 8 + own.boxHeight / 2, W * 1.5, own.boxHeight * 1.5);
+        frameAt(me.seat, 6, y + 4, W - 12, own.boxHeight + 12);
         add(own, 0, y + 8);
-        y += own.boxHeight + 16;
+        y += own.boxHeight + 20;
       }
       H = y;
     }
@@ -595,7 +532,7 @@ export async function createScene(host, { game, openList, onLayout }) {
       section.cards.forEach((card, i) => {
         const cx = pad + (i % perRow) * (cardW + gap);
         const cy = y + Math.floor(i / perRow) * (cardH + gap);
-        const face = cardFace(ui, { ...card, glow: false, dim: false }, cardW, cardH);
+        const face = cardFace(ui, { ...card, glow: false }, cardW, cardH);
         face.position.set(cx, cy);
         content.addChild(face);
         found.push({ kind: "card", id: card.id, label: card.label, x: cx, y: cy, w: cardW, h: cardH });
@@ -648,7 +585,7 @@ export async function createScene(host, { game, openList, onLayout }) {
     const centre = view.narrow ? (host.scrollTop + view.height / 2) / view.scale : H / 2;
     const top = clamp(centre - total / 2, 8, Math.max(8, H - total - 8));
 
-    const face = card ? cardFace(ui, { ...card, glow: false, dim: false }, width, height) : deck(ui, pile, width, height);
+    const face = card ? cardFace(ui, { ...card, glow: false }, width, height) : deck(ui, pile, width, height);
     face.position.set((W - width) / 2, top);
     face.eventMode = "static";
     root.addChild(face);
@@ -803,7 +740,7 @@ export async function createScene(host, { game, openList, onLayout }) {
       const art = state.table.rows.find((r) => r.deck?.id === deckNumber)?.deck.art;
       return { hidden: true, art, cost: [] };
     };
-    const face = cardFace(ui, card ? { ...card, glow: false, dim: false } : back(), width, height);
+    const face = cardFace(ui, card ? { ...card, glow: false } : back(), width, height);
     face.position.set(-width / 2, -height / 2);
     node.addChild(face);
     return node;
@@ -928,15 +865,14 @@ export async function createScene(host, { game, openList, onLayout }) {
       after.root.destroy({ children: true });
     },
 
-    /** Draws `table`; `moves` are the ones it has not shown yet, `recent` the log entries to list. */
-    async show(table, info, moves = [], recent = []) {
+    /** Draws `table`; `moves` are the ones it has not shown yet. */
+    async show(table, info, moves = []) {
       await pictures.prepare(table);
       if (gone) return;
       const stale = state.info?.version !== info.version;
       const begins = Boolean(state.info) && state.info.toMove !== info.toMove && info.toMove === table.seat;
       state.info = info;
       state.busy = false;
-      state.recent = recent;
       if (stale) {
         state.popover = null;
         state.selection = { zone: null, ids: [] };

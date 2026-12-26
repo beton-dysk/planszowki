@@ -19,6 +19,8 @@ export interface TableLimits {
   /** A table nobody has asked about for this long is removed. */
   idleMs: number;
   now: () => number;
+  /** Pause before each bot move, so that people can follow it; 0 lets bots move at once. */
+  botDelayMs: number;
 }
 
 /** The published generated games. */
@@ -26,7 +28,7 @@ export type Library = Pick<GameStore, "published" | "source">;
 
 const NO_LIBRARY: Library = { published: () => [], source: () => "" };
 
-const DEFAULT_LIMITS: TableLimits = { maxTables: 100, idleMs: 2 * 60 * 60 * 1000, now: Date.now };
+const DEFAULT_LIMITS: TableLimits = { maxTables: 100, idleMs: 2 * 60 * 60 * 1000, now: Date.now, botDelayMs: 0 };
 
 /** `message` is shown to players. */
 export class TableError extends Error {
@@ -55,6 +57,8 @@ interface Table {
   /** Events of the latest moves, unfiltered. */
   log: { version: number; events: LoggedEvent[] }[];
   lastUsed: number;
+  /** The waiting bot move, when bots play at a human pace. */
+  botTimer?: NodeJS.Timeout | undefined;
   tokens: string[];
   /** Tail of the queue that keeps work on one table in order. */
   queue: Promise<unknown>;
@@ -153,6 +157,22 @@ export class Tables {
     return game;
   }
 
+  /** Lets the bots move: all at once without a delay, otherwise one move after each pause. */
+  async #bots(table: Table): Promise<void> {
+    const delay = this.#limits.botDelayMs;
+    if (!delay) return playBots(table);
+    if (table.botTimer || !table.pending || !table.bots[table.pending.seat]) return;
+    table.botTimer = setTimeout(() => {
+      serial(table, async () => {
+        table.botTimer = undefined;
+        if (!this.#tables.has(table) || !table.pending || !table.bots[table.pending.seat]) return;
+        await play(table, randomInt(table.pending.options.length));
+        await this.#bots(table);
+      }).catch((error) => console.error(error)); // the next request tries again
+    }, delay);
+    table.botTimer.unref();
+  }
+
   /** `bots[seat]` says who plays the seat. Returns the secret of every human seat. */
   async create(gameId: unknown, bots: unknown): Promise<{ seat: Seat; token: string }[]> {
     const known = await this.games();
@@ -187,7 +207,8 @@ export class Tables {
           tokens: [],
           queue: Promise.resolve(),
         };
-        await playBots(table);
+        // Inside the try: bots that move at once run the game code now.
+        if (!this.#limits.botDelayMs) await playBots(table);
       } catch (error) {
         if (!generated) throw error;
         console.error(error);
@@ -195,6 +216,7 @@ export class Tables {
       }
       table.lastUsed = this.#limits.now();
       this.#tables.add(table);
+      if (this.#limits.botDelayMs) await this.#bots(table);
       return table.bots.flatMap((bot, seat) => {
         if (bot) return [];
         const token = randomBytes(16).toString("base64url");
@@ -211,7 +233,7 @@ export class Tables {
   async view(token: string, since?: number): Promise<SeatView | null> {
     const { table, seat } = this.#seat(token);
     return serial(table, async () => {
-      await playBots(table); // resumes after a failed bot move
+      await this.#bots(table); // resumes after a failed bot move
       return table.version === since ? null : this.#describe(table, seat, since);
     });
   }
@@ -227,7 +249,7 @@ export class Tables {
       }
       const since = table.version;
       await play(table, index as number);
-      await playBots(table);
+      await this.#bots(table);
       return this.#describe(table, seat, since);
     });
   }
@@ -267,6 +289,7 @@ export class Tables {
   }
 
   #remove(table: Table): void {
+    clearTimeout(table.botTimer);
     for (const token of table.tokens) this.#seats.delete(token);
     this.#tables.delete(table);
   }
