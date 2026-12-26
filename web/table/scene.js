@@ -1,11 +1,11 @@
 // The canvas table: lays the pieces out for the window, handles clicks and flies the pieces of
 // the last moves. What is shown comes from model.js, the pieces from components.js and seats.js.
-import { Application, Container, Graphics, Rectangle } from "../vendor/pixi.js";
+import { Application, Container, Graphics, Rectangle, Sprite, Texture } from "../vendor/pixi.js";
 import { createPictures } from "./assets.js";
-import { THEME, button, cardFace, clickable, deck, stack, text, token } from "./components.js";
+import { AWARD, THEME, awardRow, button, cardFace, clickable, countPlate, deck, pairBadge, stack, text, token } from "./components.js";
 import { entryText } from "./log.js";
-import { details, exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
-import { OPPONENT, opponent, ownArea, playerCard, written } from "./seats.js";
+import { awardNeeds, awardSlots, details, exact, findCard, missing, pairMark, parseZone, pieces, sameZone, toggle, turnHint, verb } from "./model.js";
+import { OPPONENT, opponent, order, ownArea, playerCard, written } from "./seats.js";
 
 const FLIGHT_MS = 550;
 const PAUSE_MS = 450;
@@ -15,13 +15,44 @@ const ANIMATED_MOVES = 8;
 const MAX_GHOSTS = 6;
 /** Extra moves shown as buttons on the table; more are left to the list. */
 const MAX_EXTRA = 4;
+/** The room beside a shared stack for its number and mark. */
+const BESIDE = 44;
+/** Room left at the sides of the opponents for the buttons in the corners. */
+const CORNER = 108;
+/** The room of the page's two buttons above the own area. */
+const BUTTONS = 340;
+/** The tab on the own area that says whose turn it is. */
+const TAB_HEIGHT = 40;
+/** How much of the own area shows on the turns of others. */
+const WAITING_ALPHA = 0.5;
+/** The short movement when the turn comes to the seat. */
+const TURN_MS = 450;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const clamp = (value, from, to) => Math.min(to, Math.max(from, value));
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const countOf = (list, id) => list.filter((x) => x === id).length;
 
-export async function createScene(host, { game, openList }) {
+/** A soft round light that fades into the table; one texture for every player. */
+function lightTexture() {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext("2d");
+  const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, "rgba(186, 162, 255, 0.46)");
+  gradient.addColorStop(0.55, "rgba(170, 146, 240, 0.3)");
+  gradient.addColorStop(1, "rgba(150, 130, 220, 0)");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, size, size);
+  return Texture.from(canvas);
+}
+
+/**
+ * `onLayout` gets where the page's buttons belong, as `{ right, bottom }` in pixels above the own
+ * area, or null when the layout has no such place.
+ */
+export async function createScene(host, { game, openList, onLayout }) {
   const app = new Application();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   await app.init({ backgroundAlpha: 0, antialias: true, autoDensity: true, resolution: dpr, preference: "webgl" });
@@ -29,10 +60,11 @@ export async function createScene(host, { game, openList }) {
   app.renderer.events.autoPreventDefault = false;
   app.canvas.style.touchAction = "manipulation";
   app.canvas.setAttribute("role", "img");
-  app.canvas.setAttribute("aria-label", "Stół gry. Wszystkie ruchy są też w menu „Ruchy”.");
+  app.canvas.setAttribute("aria-label", "Stół gry. Wszystkie ruchy są też pod przyciskiem „Co mogę zrobić”.");
   host.append(app.canvas);
 
   const pictures = createPictures(game);
+  const glow = lightTexture();
   const state = {
     table: null,
     info: null,
@@ -40,7 +72,8 @@ export async function createScene(host, { game, openList }) {
     popover: null,
     /** The seat whose pieces are shown enlarged. */
     details: null,
-    note: null,
+    /** The log entries of the others since the previous turn of the seat. */
+    recent: [],
     latest: [],
     busy: false,
   };
@@ -109,10 +142,13 @@ export async function createScene(host, { game, openList }) {
       ? Array.from({ length: count - 1 }, (_, i) => table.players[(me.seat + 1 + i) % count])
       : table.players;
     const shared = table.banks.flatMap((bank) => bank.tokens.map((t) => ({ ...t, bank })));
-    // Without a market the other shared cards take the middle.
-    const rows = table.rows.length ? table.rows : table.sides.map((s) => ({ name: s.name, deck: null, cards: s.cards }));
-    const sides = table.rows.length ? table.sides : [];
+    // Awards have a list of their own; without a market the other shared cards take the middle.
+    const awards = table.sides.filter((s) => s.award);
+    const shown = table.sides.filter((s) => !s.award);
+    const rows = table.rows.length ? table.rows : shown.map((s) => ({ name: s.name, deck: null, cards: s.cards }));
+    const sides = table.rows.length ? shown : [];
     const sideCards = sides.flatMap((s) => s.cards);
+    const slots = awards.flatMap((side) => awardSlots(table, side).map((slot) => ({ ...slot, side })));
     const columns = Math.max(1, ...rows.map((r) => r.cards.length + (r.deck ? 1 : 0)));
     const extra = table.options
       .map((option, index) => ({ option, index }))
@@ -145,12 +181,25 @@ export async function createScene(host, { game, openList }) {
         }
       });
 
-    /** One shared stack with its count underneath; 0,0 of the stack is the bottom disc. */
+    /** One place of the award list at x,y, with the viewing seat's progress. */
+    const awardAt = ({ id, card, side }, x, y, scale) => {
+      const needs = card ? awardNeeds(table, card) : [];
+      const node = awardRow(ui, card, needs);
+      node.scale.set(scale);
+      if (card?.moves.length) clickable(node, () => onCard(card));
+      const meta = card
+        ? { kind: "card", zone: side.name, id, label: card.label, needs, playable: card.moves.length > 0, glow: card.glow }
+        : { kind: "slot", zone: side.name, id };
+      add(node, x, y, { ...meta, w: AWARD.width, h: AWARD.height });
+    };
+
+    /** One shared stack with its number and "take two" mark beside; 0,0 is the bottom disc. */
     const bankStack = (entry, x, y, d) => {
       const { id, n, moves, bank } = entry;
       const lifted = ui.lifted(bank.name, id);
-      const node = stack(ui, id, { count: n, size: d, lifted });
+      const node = stack(ui, id, { count: n, size: d, step: d * 0.11, lifted });
       if (moves.length) clickable(node, () => onToken(bank, id));
+      const pair = pairMark(table, bank, entry);
       add(node, x, y, {
         kind: "stack",
         zone: bank.name,
@@ -158,12 +207,15 @@ export async function createScene(host, { game, openList }) {
         count: n,
         playable: moves.length > 0,
         lifted,
+        pair,
         ox: -d / 2,
         oy: -d / 2,
         w: d,
         h: d,
       });
-      add(text(ui, n, { size: 21, anchor: [0.5, 0], stroke: true }), x, y + d / 2 + 3);
+      const beside = x + d / 2 + BESIDE / 2 + 6;
+      add(countPlate(ui, n, 34), beside, y + d / 2 - 17);
+      if (pair) add(pairBadge(ui, pair === "now"), beside, y + d / 2 - 56);
     };
 
     /** The confirm button of the lifted tokens, or the moves no piece stands for. */
@@ -191,19 +243,19 @@ export async function createScene(host, { game, openList }) {
       );
     };
 
-    /** The last action: a few words and the pieces they speak of. */
-    const note = (x, y) => {
-      const entry = state.note;
-      if (!entry) return;
+    /** What one player did: their turn number, a few words and the pieces they speak of. */
+    const entryStrip = (entry) => {
       const strip = new Container();
-      let at = 0;
+      add(order(ui, table.players[entry.seat] ?? { seat: entry.seat }, 12), 12, 0, null, strip);
+      let at = 32;
       const say = (words) => {
-        const node = text(ui, words, { size: 19, color: THEME.dim, anchor: [0, 0.5] });
+        const node = text(ui, words, { size: 19, color: THEME.cream, anchor: [0, 0.5], font: THEME.digits });
         add(node, at, 0, null, strip);
         at += node.width + 8;
       };
       entry.parts.forEach((part, i) => {
-        say(i ? `, ${part.words}` : `Gracz ${entry.seat + 1} ${part.words}`);
+        if (i) at += 8;
+        say(part.words);
         for (const piece of part.pieces) {
           if (piece.kind === "card") {
             add(cardFace(ui, { ...piece.card, title: undefined }, 26, 36), at, -18, null, strip);
@@ -211,18 +263,86 @@ export async function createScene(host, { game, openList }) {
             continue;
           }
           for (let n = 0; n < Math.min(piece.count, 8); n++) {
-            add(token(ui, piece.id, 30), at + 15, 0, null, strip);
-            at += 33;
+            add(token(ui, piece.id, 28), at + 14, 0, null, strip);
+            at += 31;
           }
         }
       });
-      const s = Math.min(1, (W - 24) / at);
+      return { strip, width: at, label: entryText(entry, () => `gracz ${entry.seat + 1}`) };
+    };
+
+    /** Places one entry at x,y and records it for tests. */
+    const noteAt = ({ strip, width, label }, x, y, s) => {
       strip.scale.set(s);
-      const label = entryText(entry, () => `gracz ${entry.seat + 1}`);
-      add(strip, x - (at * s) / 2, y, { kind: "note", zone: "note", label, oy: -18, w: at, h: 36 });
+      add(strip, x, y, { kind: "note", zone: "note", label, oy: -18, w: width, h: 36 });
+    };
+
+    /** Every move of the others since the previous turn, in one line from `x` on. */
+    const notes = (x, y) => {
+      const list = state.recent.map(entryStrip);
+      const gap = 26;
+      const total = list.reduce((sum, e) => sum + e.width + gap, -gap);
+      // The page's buttons stand at the right end, just below the line.
+      const right = W - BUTTONS;
+      const s = Math.min(1, (right - 12) / total);
+      let at = Math.max(12, Math.min(x, right - total * s));
+      for (const entry of list) {
+        noteAt(entry, at, y, s);
+        at += (entry.width + gap) * s;
+      }
+    };
+
+    /** A soft light behind the player to move. */
+    const lights = [];
+    const light = (x, y, width, height) => {
+      const node = new Sprite(glow);
+      node.anchor.set(0.5);
+      node.setSize(width, height);
+      node.position.set(x, y);
+      node.eventMode = "none";
+      root.addChildAt(node, 0);
+      lights.push(node);
+    };
+    let tab = null;
+
+    /** Whose turn it is and what can be done, on the edge of the own area nearest the table. */
+    const turnTab = (x, bottom) => {
+      const mine = info.toMove === me.seat;
+      const other = table.players[info.toMove];
+      const [title, hint] = info.result
+        ? ["Koniec gry", ""]
+        : mine
+          ? ["Twoja tura", turnHint(table.options)]
+          : [`Tura: Gracz ${info.toMove + 1}`, other?.bot ? "bot gra" : "czekasz"];
+      const node = new Container();
+      const head = text(ui, title, { size: 24, color: mine ? THEME.ink : THEME.cream, anchor: [0, 0.5] });
+      const more = text(ui, hint, { size: 17, color: mine ? THEME.ink : THEME.quiet, anchor: [0, 0.5], font: THEME.digits });
+      const width = 24 + head.width + (hint ? 18 + more.width : 0) + 24;
+      head.position.set(24, TAB_HEIGHT / 2);
+      more.position.set(24 + head.width + 18, TAB_HEIGHT / 2 + 2);
+      node.addChild(
+        new Graphics()
+          .roundRect(0, 0, width, TAB_HEIGHT, 12)
+          .rect(0, TAB_HEIGHT - 12, width, 12)
+          .fill(mine ? THEME.cream : THEME.zone),
+        head,
+        more,
+      );
+      add(node, x, bottom - TAB_HEIGHT, { kind: "turn", zone: "turn", label: `${title} ${hint}`.trim(), w: width, h: TAB_HEIGHT });
+      tab = node;
+    };
+
+    /** The own area, dim while others play. */
+    const ownAt = (narrow) => {
+      const own = ownArea(ui, me, { width: W, narrow });
+      if (!info.result && info.toMove !== me.seat) own.alpha = WAITING_ALPHA;
+      return own;
     };
 
     const opponentAt = (player, x, y, s) => {
+      if (info.toMove === player.seat) {
+        light(x + (OPPONENT.width * s) / 2, y + (OPPONENT.height * s) / 2, OPPONENT.width * s * 1.5, OPPONENT.height * s * 2.6);
+      }
       const node = opponent(ui, player);
       node.scale.set(s);
       add(node, x, y);
@@ -232,51 +352,60 @@ export async function createScene(host, { game, openList }) {
     const writtenOut = written(table.piles, table.values);
     const lines = (x, y, width) => {
       if (!writtenOut.length) return 0;
-      const node = text(ui, writtenOut.join("\n"), { size: 16, color: THEME.dim, wrap: width });
+      const node = text(ui, writtenOut.join("\n"), { size: 16, color: THEME.quiet, wrap: width });
       add(node, x, y);
       return node.height;
     };
 
     let H = view.H;
+    let spot = null;
     if (!view.narrow) {
-      // The edge of the table behind the own area.
-      root.addChild(new Graphics().ellipse(W / 2, H + 40, W * 0.46, 250).fill({ color: "#ffffff", alpha: 0.035 }));
-
       // Opponents on an arc: the outer ones a little lower.
       const n = others.length;
-      const space = W - 2 * 96;
+      const space = W - 2 * CORNER;
       const s = Math.min(1.05, (space - (n - 1) * 20) / Math.max(1, n * OPPONENT.width));
       const w = OPPONENT.width * s;
       others.forEach((player, i) => {
-        const x = n === 1 ? (W - w) / 2 : n === 2 ? W * (i ? 0.73 : 0.27) - w / 2 : 96 + (i * (space - w)) / (n - 1);
+        const x = n === 1 ? (W - w) / 2 : n === 2 ? W * (i ? 0.73 : 0.27) - w / 2 : CORNER + (i * (space - w)) / (n - 1);
         const off = n > 2 ? Math.abs(i - (n - 1) / 2) / ((n - 1) / 2) : 0;
         opponentAt(player, x, 6 + off * 10, s);
       });
 
       const top = 162;
-      const ownTop = 752;
-      // The strip between the market and the own area shows the last move of the others.
-      const noteHeight = 34;
+      const own = me ? ownAt(false) : null;
+      const ownTop = own ? H - 4 - own.boxHeight * own.scale.y : H - 148;
+      // Between the market and the own area: the moves of the others, then the turn tab.
+      const noteHeight = 36;
       const rowCount = Math.max(1, rows.length);
       const gapY = 10;
       const gapX = 11;
-      let cardH = Math.min(220, Math.floor((ownTop - noteHeight - top - (rowCount - 1) * gapY) / rowCount));
+      let cardH = Math.min(220, Math.floor((ownTop - noteHeight - TAB_HEIGHT - top - (rowCount - 1) * gapY) / rowCount));
       let cardW = Math.round(cardH / 1.4);
       const d = 88;
       const bankColumns = shared.length > 3 ? 2 : 1;
-      const bankW = shared.length ? bankColumns * d + (bankColumns - 1) * 30 : 0;
+      const cell = d + 6 + BESIDE;
+      const bankW = shared.length ? bankColumns * cell + (bankColumns - 1) * 24 : 0;
       const sideColumns = sideCards.length ? Math.ceil(sideCards.length / rowCount) : 0;
+      const awardW = slots.length ? AWARD.width : 0;
       const widthOf = (cw) =>
-        columns * (cw + gapX) - gapX + (sideColumns ? sideColumns * (cw + gapX) - gapX : 0) + bankW;
-      const gaps = (sideColumns ? 1 : 0) + (bankW ? 1 : 0);
+        awardW + columns * (cw + gapX) - gapX + (sideColumns ? sideColumns * (cw + gapX) - gapX : 0) + bankW;
+      const gaps = (awardW ? 1 : 0) + (sideColumns ? 1 : 0) + (bankW ? 1 : 0);
       if (widthOf(cardW) + gaps * 32 > W - 32) {
         const cards = columns + sideColumns;
-        cardW = Math.floor((W - 32 - gaps * 32 - bankW - gapX * (cards - gaps)) / cards);
+        cardW = Math.floor((W - 32 - gaps * 32 - bankW - awardW - gapX * (cards - (sideColumns ? 2 : 1))) / cards);
         cardH = Math.round(cardW * 1.4);
       }
       const between = gaps ? clamp((W - widthOf(cardW)) / (gaps + 2), 32, 64) : 0;
       const total = widthOf(cardW) + gaps * between;
       let x = (W - total) / 2;
+
+      if (awardW) {
+        const step = Math.min(AWARD.height + 14, (ownTop - TAB_HEIGHT - top) / slots.length);
+        const scale = Math.min(1, step / (AWARD.height + 6));
+        awards.forEach((side) => zoneBox(side.name, x, top, awardW, slots.length * step));
+        slots.forEach((slot, i) => awardAt(slot, x, top + i * step, scale));
+        x += awardW + between;
+      }
 
       if (sideColumns) {
         sides.forEach((side) => zoneBox(side.name, x, top, sideColumns * (cardW + gapX), rowCount * (cardH + gapY)));
@@ -288,37 +417,35 @@ export async function createScene(host, { game, openList }) {
       const marketX = x;
       const marketW = columns * (cardW + gapX) - gapX;
       rowsAt(marketX, top, cardW, cardH, gapX, gapY);
-      const marketBottom = top + rows.length * (cardH + gapY) - gapY;
       x += marketW + between;
 
       if (shared.length) {
         const lines = Math.ceil(shared.length / bankColumns);
-        const step = Math.min(cardH + gapY, (ownTop - 36 - top) / lines);
+        const step = Math.min(cardH + gapY, (ownTop - 86 - top) / lines);
         table.banks.forEach((bank) => zoneBox(bank.name, x, top, bankW, lines * step));
         shared.forEach((entry, i) =>
-          bankStack(entry, x + d / 2 + (i % bankColumns) * (d + 30), top + Math.floor(i / bankColumns) * step + step - d / 2 - 40, d),
+          bankStack(entry, x + d / 2 + (i % bankColumns) * (cell + 24), top + Math.floor(i / bankColumns) * step + step - d / 2 - 8, d),
         );
       }
       const actionsX = shared.length ? x + bankW / 2 : W / 2;
-      actions(actionsX, ownTop - 18);
+      // Above the place of the page's buttons.
+      actions(actionsX, ownTop - 68);
       lines(16, ownTop - 30 - 20 * writtenOut.length, 240);
-      note(marketX + marketW / 2, Math.min(marketBottom + 19, ownTop - 18));
+      notes(marketX, ownTop - TAB_HEIGHT - noteHeight / 2);
 
-      if (me) {
-        const own = ownArea(ui, me, { width: W, narrow: false });
-        add(own, 0, H - 4 - own.boxHeight * own.scale.y);
+      if (own) {
+        if (info.toMove === me.seat) light(W / 2, ownTop + (H - ownTop) / 2, W * 1.15, (H - ownTop) * 2.5);
+        add(own, 0, ownTop);
+        turnTab(marketX, ownTop);
+        spot = { right: 24, bottom: ownTop - 6 };
       }
     } else {
       // Room for the menu button in the corner.
       let y = 48 / view.scale;
-      const perRow = 2;
-      const s = Math.min(1, (W - 24) / perRow / OPPONENT.width);
-      others.forEach((player, i) => {
-        const alone = i === others.length - 1 && i % perRow === 0;
-        const x = alone ? (W - OPPONENT.width * s) / 2 : 8 + (i % perRow) * (W / perRow);
-        opponentAt(player, x, y + Math.floor(i / perRow) * (OPPONENT.height * s + 14), s);
-      });
-      y += Math.ceil(others.length / perRow) * (OPPONENT.height * s + 14) + 8;
+      // One opponent per row: two side by side would be too small to read.
+      const s = Math.min(1.25, (W - 24) / OPPONENT.width);
+      others.forEach((player, i) => opponentAt(player, (W - OPPONENT.width * s) / 2, y + i * (OPPONENT.height * s + 14), s));
+      y += others.length * (OPPONENT.height * s + 14) + 8;
 
       const gap = 8;
       const cardW = Math.min(132, Math.floor((W - 24 - (columns - 1) * gap) / columns));
@@ -326,6 +453,13 @@ export async function createScene(host, { game, openList }) {
       rowsAt((W - columns * (cardW + gap) + gap) / 2, y, cardW, cardH, gap, 10);
       y += rows.length * (cardH + 10) + 6;
 
+      if (slots.length) {
+        const x0 = (W - 2 * AWARD.width - 24) / 2;
+        const step = AWARD.height + 12;
+        awards.forEach((side) => zoneBox(side.name, x0, y, 2 * AWARD.width + 24, Math.ceil(slots.length / 2) * step));
+        slots.forEach((slot, i) => awardAt(slot, x0 + (i % 2) * (AWARD.width + 24), y + Math.floor(i / 2) * step, 1));
+        y += Math.ceil(slots.length / 2) * step + 6;
+      }
       if (sideCards.length) {
         const per = Math.max(1, Math.floor((W - 16) / (cardW + gap)));
         const inRow = Math.min(per, sideCards.length);
@@ -338,24 +472,28 @@ export async function createScene(host, { game, openList }) {
       }
       if (shared.length) {
         const per = Math.min(6, shared.length);
-        const d = Math.min(92, (W - 32) / per - 18);
         const step = (W - 16) / per;
+        const d = Math.min(92, step - BESIDE - 10);
         const lines = Math.ceil(shared.length / per);
         table.banks.forEach((bank) => zoneBox(bank.name, 8, y, W - 16, lines * (d + 90)));
         shared.forEach((entry, i) =>
-          bankStack(entry, 8 + (i % per) * step + step / 2, y + Math.floor(i / per) * (d + 90) + d / 2 + 66, d),
+          bankStack(entry, 8 + (i % per) * step + (step - BESIDE - 6) / 2, y + Math.floor(i / per) * (d + 90) + d / 2 + 66, d),
         );
         y += lines * (d + 100);
       }
       y += 8 + lines(16, y, W - 32);
       actions(W / 2, y + 20);
       y += 48 * Math.max(1, Math.min(extra.length, MAX_EXTRA));
-      if (state.note) {
-        note(W / 2, y + 16);
-        y += 48;
+      for (const entry of state.recent.map(entryStrip)) {
+        const s = Math.min(1, (W - 24) / entry.width);
+        noteAt(entry, (W - entry.width * s) / 2, y + 16, s);
+        y += 44;
       }
       if (me) {
-        const own = ownArea(ui, me, { width: W, narrow: true });
+        const own = ownAt(true);
+        turnTab(16, y + 8 + TAB_HEIGHT);
+        y += TAB_HEIGHT;
+        if (info.toMove === me.seat) light(W / 2, y + 8 + own.boxHeight / 2, W * 1.5, own.boxHeight * 1.5);
         add(own, 0, y + 8);
         y += own.boxHeight + 16;
       }
@@ -372,7 +510,7 @@ export async function createScene(host, { game, openList }) {
       banner.eventMode = "none";
       const words = text(ui, info.status, {
         size: view.narrow ? 28 : 32,
-        color: THEME.gold,
+        color: THEME.cream,
         anchor: [0.5, 0.5],
         wrap: Math.min(W - 80, 900),
         align: "center",
@@ -381,7 +519,7 @@ export async function createScene(host, { game, openList }) {
         new Graphics()
           .roundRect(-words.width / 2 - 30, -words.height / 2 - 18, words.width + 60, words.height + 36, 24)
           .fill({ color: "#14121a", alpha: 0.92 })
-          .stroke({ color: THEME.gold, width: 2 }),
+          .stroke({ color: THEME.quiet, width: 2 }),
         words,
       );
       const y = view.narrow ? Math.min(H - 80, view.height / view.scale / 2) : 450;
@@ -395,7 +533,7 @@ export async function createScene(host, { game, openList }) {
       const ring = new Graphics();
       if (box.kind === "stack" || box.kind === "token") ring.circle(box.x + box.width / 2, box.y + box.height / 2, box.width / 2 + 5);
       else ring.roundRect(box.x - 4, box.y - 4, box.width + 8, box.height + 8, 12);
-      ring.stroke({ color: THEME.gold, width: 4 });
+      ring.stroke({ color: THEME.cream, width: 3 });
       ring.eventMode = "none";
       root.addChild(ring);
     }
@@ -403,7 +541,7 @@ export async function createScene(host, { game, openList }) {
     if (live && state.details !== null) overlay(ui, root, items, view, H);
     if (live && state.popover) popover(ui, root, items, view, H);
 
-    return { root, items, view, H };
+    return { root, items, view, H, spot, lights, tab };
   }
 
   /** Everything one player owns, enlarged, over the table. */
@@ -436,7 +574,7 @@ export async function createScene(host, { game, openList }) {
     };
     const who = data.me ? "Ty" : `Gracz ${data.seat + 1}${data.bot ? " (bot)" : ""}`;
     const score = data.score === undefined ? "" : ` · punkty: ${data.score}`;
-    line(`${who}${score}`, { size: 30, color: THEME.gold }, 44);
+    line(`${who}${score}`, { size: 30, color: THEME.cream }, 44);
 
     let x = pad;
     for (const { id, n } of data.tokens) {
@@ -450,14 +588,14 @@ export async function createScene(host, { game, openList }) {
     }
     if (data.tokens.length) y += 52;
     const extra = written(data.counts, data.values);
-    if (extra.length) line(extra.join("   "), { size: 16, color: THEME.dim }, 24);
+    if (extra.length) line(extra.join("   "), { size: 16, color: THEME.quiet }, 24);
 
     for (const section of data.sections) {
-      line(`${section.title} (${section.cards.length})`, { size: 20, color: THEME.dim }, 30);
+      line(`${section.title} (${section.cards.length})`, { size: 20, color: THEME.quiet }, 30);
       section.cards.forEach((card, i) => {
         const cx = pad + (i % perRow) * (cardW + gap);
         const cy = y + Math.floor(i / perRow) * (cardH + gap);
-        const face = cardFace(ui, { ...card, glow: false }, cardW, cardH);
+        const face = cardFace(ui, { ...card, glow: false, dim: false }, cardW, cardH);
         face.position.set(cx, cy);
         content.addChild(face);
         found.push({ kind: "card", id: card.id, label: card.label, x: cx, y: cy, w: cardW, h: cardH });
@@ -469,7 +607,7 @@ export async function createScene(host, { game, openList }) {
     const back = new Graphics()
       .roundRect(0, 0, width, height, 18)
       .fill({ color: "#1b1725", alpha: 0.98 })
-      .stroke({ color: THEME.gold, width: 2 });
+      .stroke({ color: THEME.quiet, width: 2 });
     // The panel swallows its own clicks: only the outside closes it.
     back.eventMode = "static";
     const close = button(ui, "✕", closeDetails, { primary: false, minWidth: 40 });
@@ -510,7 +648,7 @@ export async function createScene(host, { game, openList }) {
     const centre = view.narrow ? (host.scrollTop + view.height / 2) / view.scale : H / 2;
     const top = clamp(centre - total / 2, 8, Math.max(8, H - total - 8));
 
-    const face = card ? cardFace(ui, { ...card, glow: false }, width, height) : deck(ui, pile, width, height);
+    const face = card ? cardFace(ui, { ...card, glow: false, dim: false }, width, height) : deck(ui, pile, width, height);
     face.position.set((W - width) / 2, top);
     face.eventMode = "static";
     root.addChild(face);
@@ -548,6 +686,14 @@ export async function createScene(host, { game, openList }) {
     app.stage.removeChildren().forEach((old) => old.destroy({ children: true }));
     app.stage.addChild(root);
     shown = next;
+    const { spot } = next;
+    onLayout?.(
+      spot && {
+        // The canvas is centred in the window, so both are measured from its right and bottom.
+        right: view.width - root.position.x - (view.W - spot.right) * view.scale,
+        bottom: height - root.position.y - spot.bottom * view.scale,
+      },
+    );
   }
 
   // Redraws after the click that caused them: a piece must not be destroyed while it reports it.
@@ -641,7 +787,7 @@ export async function createScene(host, { game, openList }) {
 
   /** A copy of the piece that flies, at the size of the box it starts from. */
   function ghost(scene, table, event, id, box) {
-    const ui = { symbols: table.symbols, pictures, resolution: dpr, register: () => {} };
+    const ui = { symbols: table.symbols, pictures, resolution: dpr, register: () => {}, model: table };
     const node = new Container();
     const symbol = event.token ?? event.good;
     if (symbol !== undefined) {
@@ -657,7 +803,7 @@ export async function createScene(host, { game, openList }) {
       const art = state.table.rows.find((r) => r.deck?.id === deckNumber)?.deck.art;
       return { hidden: true, art, cost: [] };
     };
-    const face = cardFace(ui, card ? { ...card, glow: false } : back(), width, height);
+    const face = cardFace(ui, card ? { ...card, glow: false, dim: false } : back(), width, height);
     face.position.set(-width / 2, -height / 2);
     node.addChild(face);
     return node;
@@ -722,6 +868,18 @@ export async function createScene(host, { game, openList }) {
     await Promise.all(flights);
   }
 
+  /** The light comes on and the tab rises: the seat is to move. */
+  function turnStarts() {
+    if (reducedMotion() || document.hidden || !shown?.tab) return;
+    const { lights, tab } = shown;
+    const y = tab.position.y;
+    tween(TURN_MS, (t) => {
+      if (tab.destroyed) return;
+      tab.position.y = y + (1 - t) * 14;
+      for (const node of lights) node.alpha = t;
+    });
+  }
+
   const observer = new ResizeObserver(() => redraw());
   observer.observe(host);
 
@@ -770,14 +928,15 @@ export async function createScene(host, { game, openList }) {
       after.root.destroy({ children: true });
     },
 
-    /** Draws `table`; `moves` are the ones it has not shown yet, `last` the newest log entry. */
-    async show(table, info, moves = [], last = null) {
+    /** Draws `table`; `moves` are the ones it has not shown yet, `recent` the log entries to list. */
+    async show(table, info, moves = [], recent = []) {
       await pictures.prepare(table);
       if (gone) return;
       const stale = state.info?.version !== info.version;
+      const begins = Boolean(state.info) && state.info.toMove !== info.toMove && info.toMove === table.seat;
       state.info = info;
       state.busy = false;
-      state.note = last;
+      state.recent = recent;
       if (stale) {
         state.popover = null;
         state.selection = { zone: null, ids: [] };
@@ -796,6 +955,7 @@ export async function createScene(host, { game, openList }) {
       }
       state.table = table;
       draw();
+      if (begins) turnStarts();
     },
 
     destroy() {
@@ -805,6 +965,7 @@ export async function createScene(host, { game, openList }) {
       window.removeEventListener("keydown", onKey);
       delete window.__table;
       app.destroy({ removeView: true }, { children: true });
+      glow.destroy(true);
       pictures.destroy();
     },
   };

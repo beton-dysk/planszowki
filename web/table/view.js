@@ -1,7 +1,7 @@
 // The seat page with a canvas table: the canvas fills the window, and a folding menu keeps
 // the same game as text, with a button for every legal move. Game data only goes in as text.
 import { el, icon, optionLabel, tree } from "../render.js";
-import { entries, entryText } from "./log.js";
+import { entries, entryText, sinceMyTurn } from "./log.js";
 import { buildTable } from "./model.js";
 import { createScene } from "./scene.js";
 
@@ -16,7 +16,7 @@ const MAX_TOKENS = 10;
  */
 export async function createBoard(presentation) {
   const stage = el("div", { className: "board-stage" });
-  const summary = el("summary", {}, "Ruchy");
+  const summary = el("summary", {}, "Co mogę zrobić");
   const heading = el("h2");
   const state = el("p");
   const moves = el("div", { className: "options" });
@@ -40,7 +40,7 @@ export async function createBoard(presentation) {
   const history = el(
     "details",
     { className: "history" },
-    el("summary", {}, "Dziennik"),
+    el("summary", {}, "Historia"),
     el("div", { className: "drawer-body" }, el("h3", {}, "Co się działo"), lines),
   );
   drawer.addEventListener("toggle", () => drawer.open && (history.open = false));
@@ -49,12 +49,21 @@ export async function createBoard(presentation) {
   // The drawer is closed most of the time, so news are announced from here.
   const news = el("p", { className: "sr-only" });
   news.setAttribute("aria-live", "polite");
-  const node = el("div", { className: "board" }, stage, history, drawer, announce, news);
+  // The two buttons stand together above the own area; the scene says where that is.
+  const controls = el("div", { className: "controls" }, drawer, history);
+  const node = el("div", { className: "board" }, stage, controls, announce, news);
+
+  const placeControls = (spot) => {
+    controls.classList.toggle("above", spot !== null);
+    if (!spot) return;
+    controls.style.setProperty("--right", `${spot.right}px`);
+    controls.style.setProperty("--bottom", `${spot.bottom}px`);
+  };
   // The scene measures its host, so it has to be on the page.
   document.body.append(node);
   let scene;
   try {
-    scene = await createScene(stage, { game: presentation.game, openList: () => (drawer.open = true) });
+    scene = await createScene(stage, { game: presentation.game, openList: () => (drawer.open = true), onLayout: placeControls });
   } catch (error) {
     node.remove();
     throw error;
@@ -63,7 +72,8 @@ export async function createBoard(presentation) {
   let gone = false;
   /** The newest move in the log. */
   let logged = 0;
-  let latest = null;
+  /** Every entry of the log, the oldest first. */
+  const log = [];
   let announceTimer;
 
   const asset = (art) => `/assets/${presentation.game}/${art}.svg`;
@@ -126,7 +136,7 @@ export async function createBoard(presentation) {
       );
       logged = Math.max(logged, data.version);
       for (const entry of added) lines.prepend(line(entry, name));
-      latest = added.at(-1) ?? latest;
+      log.push(...added);
       if (fresh.length) {
         scene.lock();
         drawer.open = false;
@@ -137,14 +147,14 @@ export async function createBoard(presentation) {
       if (gone) return;
       previous = table;
       const info = { version: data.version, toMove: data.toMove, result: data.result, status, play };
-      await scene.show(table, info, fresh, latest);
+      await scene.show(table, info, fresh, sinceMyTurn(log, data.seat, data.toMove === data.seat));
       if (gone) return;
       if (fresh.length) celebrate(added, name);
       heading.textContent = data.game.title;
       state.replaceChildren(`Jesteś: gracz ${data.seat + 1}. `, el("strong", {}, status));
       if (!fresh.length) news.textContent = status;
       else news.textContent += ` ${status}`;
-      summary.textContent = data.options.length ? `Ruchy (${data.options.length})` : "Ruchy";
+      summary.textContent = `Co mogę zrobić (${data.options.length})`;
       moves.replaceChildren(
         ...data.options.map((option, index) => {
           const button = el("button", { type: "button" }, optionLabel(option, index));

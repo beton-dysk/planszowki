@@ -2,12 +2,12 @@
   "version": 1,
   "game": "gems",
   "symbols": {
-    "cinnabar": { "name": "cynober", "color": "#d9432f", "icon": "flame", "art": "token-cinnabar" },
-    "lapis": { "name": "lazuryt", "color": "#2f6fd9", "icon": "drop", "art": "token-lapis" },
-    "malachite": { "name": "malachit", "color": "#1f9d6a", "icon": "leaf", "art": "token-malachite" },
-    "ochre": { "name": "ochra", "color": "#d08a1e", "icon": "triangle", "art": "token-ochre" },
-    "soot": { "name": "sadza", "color": "#6b6b78", "icon": "square", "art": "token-soot" },
-    "gold": { "name": "płynne złoto", "color": "#e8c400", "icon": "coin", "art": "token-gold" }
+    "cinnabar": { "name": "cynober", "color": "#AF2E29", "icon": "flame", "art": "token-cinnabar" },
+    "lapis": { "name": "lazuryt", "color": "#2365C9", "icon": "drop", "art": "token-lapis" },
+    "malachite": { "name": "malachit", "color": "#37A883", "icon": "leaf", "art": "token-malachite" },
+    "ochre": { "name": "ochra", "color": "#DB9027", "icon": "triangle", "art": "token-ochre" },
+    "soot": { "name": "sadza", "color": "#424246", "icon": "square", "art": "token-soot" },
+    "gold": { "name": "płynne złoto", "color": "#FCE432", "icon": "coin", "art": "token-gold", "wild": true }
   },
   "cards": {
     "window": {
@@ -22,7 +22,7 @@
   },
   "hide": ["names", "result"],
   "zones": [
-    { "type": "tokens", "key": "bank", "title": "Bank pigmentów", "click": { "fields": ["color", "colors"] } },
+    { "type": "tokens", "key": "bank", "title": "Bank pigmentów", "pair": 4, "click": { "fields": ["color", "colors"] } },
     {
       "type": "rows",
       "key": "market",
@@ -39,9 +39,9 @@
       "key": "players",
       "title": "Gracze",
       "parts": [
-        { "type": "value", "key": "score", "title": "Punkty" },
-        { "type": "tokens", "key": "tokens", "title": "Pigmenty", "hideZero": true, "click": { "fields": ["token"] } },
-        { "type": "cards", "key": "reserved", "title": "Rezerwa", "card": "window", "click": { "fields": ["card"], "glow": ["buy"] } },
+        { "type": "value", "key": "score", "title": "Punkty", "goal": 15 },
+        { "type": "tokens", "key": "tokens", "title": "Pigmenty", "hideZero": true, "limit": 10, "click": { "fields": ["token"] } },
+        { "type": "cards", "key": "reserved", "title": "Rezerwa", "card": "window", "limit": 3, "click": { "fields": ["card"], "glow": ["buy"] } },
         { "type": "cards", "key": "cards", "title": "Kupione witraże", "card": "window" },
         { "type": "cards", "key": "patrons", "title": "Mecenasi", "card": "patron" }
       ]

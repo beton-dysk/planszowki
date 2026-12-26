@@ -1,8 +1,19 @@
 // The pictures of a game (web/assets/<game>/<name>.svg) as textures.
 import { Texture } from "../vendor/pixi.js";
 
+/** Halves the saturation in place: card pictures stay quieter than the resource colours. */
+function mute(context, width, height) {
+  const image = context.getImageData(0, 0, width, height);
+  const { data } = image;
+  for (let i = 0; i < data.length; i += 4) {
+    const grey = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    for (let c = i; c < i + 3; c++) data[c] = (data[c] + grey) / 2;
+  }
+  context.putImageData(image, 0, 0);
+}
+
 /** The files only have a viewBox, so they get a pixel size before the browser rasterises them. */
-async function rasterise(url, width) {
+async function rasterise(url, width, muted) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   const source = await response.text();
@@ -19,7 +30,9 @@ async function rasterise(url, width) {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    canvas.getContext("2d").drawImage(image, 0, 0, width, height);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, width, height);
+    if (muted) mute(context, width, height);
     return Texture.from(canvas, true);
   } finally {
     URL.revokeObjectURL(address);
@@ -36,7 +49,7 @@ export function createPictures(game) {
   const load = (name, kind) => {
     let job = pending.get(name);
     if (!job) {
-      job = rasterise(`/assets/${game}/${name}.svg`, WIDTHS[kind]).then(
+      job = rasterise(`/assets/${game}/${name}.svg`, WIDTHS[kind], kind === "card").then(
         (texture) => loaded.set(name, texture),
         (error) => {
           console.error(error); // the plain shape is drawn instead

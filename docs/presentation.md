@@ -39,7 +39,7 @@ The file and the view may be written by a model, so:
 |---|---|
 | `version` | `1` |
 | `game` | game id |
-| `symbols` | id → `{ name, color, icon, art? }`; names resources in tokens, costs and card accents. `art` is a token picture, used in `tokens` zones instead of the icon |
+| `symbols` | id → `{ name, color, icon, art?, wild? }`; names resources in tokens, costs and card accents. Their order here is the order of resources on every screen. `art` is a token picture, used in `tokens` zones instead of the icon. `wild: true` marks a token that pays for any other one; it is counted before an amount is marked as missing |
 | `cards` | card style name → which keys of a card object show what |
 | `labels` | optional, view key → Polish name, for the list of uncovered parts |
 | `hide` | optional, view keys that are not shown |
@@ -86,14 +86,28 @@ Every zone has `type`, `key` (where its data is in the view) and `title`.
 
 | `type` | Data | Extra fields |
 |---|---|---|
-| `value` | anything small, e.g. a score | |
-| `tokens` | object: symbol id → count | `hideZero?`, `click?` |
-| `cards` | list of card objects | `card`, `click?` |
+| `value` | anything small, e.g. a score | `goal?` |
+| `tokens` | object: symbol id → count | `hideZero?`, `click?`, `limit?`, `pair?` |
+| `cards` | list of card objects | `card`, `click?`, `limit?` |
 | `rows` | list of lists of card objects | `card`, `rowTitle`, `click?`, `counts?` (view key with one deck size per row), `deckClick?` |
 | `piles` | list or object of counts | `click?` |
 | `players` | list with one object per seat | `parts` (zones of the types above, keys relative to the player), `hide?` |
 
 Data that does not have the expected shape is shown as a list. A missing key shows nothing.
+
+`limit`, `pair` (1 to 64) and `goal` (1 to 1000) are hints that only change how the table
+looks; the rules still decide what is allowed. A game without them shows none of the marks.
+
+- `goal` on a player's first `value` (the score): the points that end the game. The score
+  reads "11 z 15" and stands on a light plate when the player can reach the goal with the next
+  move: with an award already waiting, or with a visible card they can pay for now (and an
+  award it completes).
+- `limit` on a player's `tokens`: the most tokens a player may hold. The own area draws empty
+  places in groups of five that fill up; an opponent gets a warning once the limit is reached.
+- `limit` on a player's `cards` (the reserve): the number of card places; the empty ones are
+  drawn dashed.
+- `pair` on shared `tokens`: a "×2" mark stands by every stack with at least this many tokens
+  (never a `wild` one). It has the accent colour when the player may take two now.
 
 ## Clicks
 
@@ -119,13 +133,35 @@ in the middle (with card levels, the highest on top), shared `cards` beside them
 opponents above. Of a player's zones, `cards` with a `click` is the reserve, `cards` whose
 style has an `accent` are piles by colour, and other `cards` are awards.
 
+A shared `cards` zone whose style has a `title` and a `cost` but no `accent`, of a kind that
+players also hold as awards, is the list of awards on the left. Each award shows its points,
+its name and one card-shaped piece per card it asks for, filled as far as the viewing seat
+owns them. Awards are listed in the order of their ids; a taken one leaves an empty place.
+
 | Module | What it holds |
 |---|---|
 | `model.js` | what is on the table and which moves each piece makes (no drawing) |
-| `components.js` | token, token stack, card, deck, pile of cards, button |
+| `components.js` | token, token stack, count plate, card, card marker, deck, pile of cards, award slot and row, score, notice, button |
 | `seats.js` | own area and opponent |
 | `scene.js` | layout for wide and narrow windows, clicks, flying pieces |
 | `view.js` | the page around the canvas: the list of moves and the log |
+
+A cost on a card is drawn as symbol and number, always in the order of `symbols`. Cards with
+an `accent` keep a fixed place for every resource that is not `wild` (up to six). An amount
+the viewing seat does not have yet (own cards per accent, own tokens, `wild` tokens) stands
+on a dark pill; a card with a `title` asks for cards only. The accent colour (cyan) means
+only "you can do this now": a frame on a card that lights up, and the button that plays a
+move. When more than half of the market lights up, the frames go and the other cards are
+dimmed. A deck is thicker by one edge for every five cards left.
+
+The own area has one column per resource (the order of `symbols`, `wild` ones last) with the
+pile of bought cards and the token stack side by side on one baseline. A column never moves
+or disappears: at zero it shows a dim place and a dim symbol. Then come the token limit and
+the award places, and the reserve with full card faces.
+
+An opponent has the same columns, smaller, under the turn order number, name, score and taken
+awards. Reserved cards show their colour and points when the seat view has them (taken from
+the table) and their back when it does not (taken blind).
 
 A move is made by clicking: tokens are lifted and then confirmed, a card or deck opens a
 large copy with a button per move. A button is named by the start of the move's `label`

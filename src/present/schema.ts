@@ -11,6 +11,8 @@ export interface Sym {
   icon: (typeof ICONS)[number];
   /** Token picture: web/assets/<game>/<art>.svg */
   art?: string;
+  /** A token of this symbol pays for any other one. */
+  wild?: boolean;
 }
 
 /** Which keys of a card object show what. */
@@ -33,9 +35,25 @@ export interface Click {
 }
 
 export type Part =
-  | { type: "value"; key: string; title: string }
-  | { type: "tokens"; key: string; title: string; hideZero?: boolean; click?: Click }
-  | { type: "cards"; key: string; title: string; card: string; click?: Click }
+  | {
+      type: "value";
+      key: string;
+      title: string;
+      /** On a player's score: the points that end the game, shown beside it. */
+      goal?: number;
+    }
+  | {
+      type: "tokens";
+      key: string;
+      title: string;
+      hideZero?: boolean;
+      click?: Click;
+      /** The most tokens a player may hold, shown as places to fill. */
+      limit?: number;
+      /** A stack with at least this many gives two tokens of a kind; wild ones never do. */
+      pair?: number;
+    }
+  | { type: "cards"; key: string; title: string; card: string; click?: Click; limit?: number }
   | { type: "piles"; key: string; title: string; click?: Click }
   | {
       type: "rows";
@@ -84,6 +102,9 @@ const text = rule((v) => typeof v === "string" && v.length > 0 && v.length <= 60
 const bool = rule((v) => typeof v === "boolean", "a boolean");
 const integer = rule((v) => Number.isInteger(v) && Math.abs(v as number) <= 1000, "a small integer");
 
+const goal = rule((v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000, "a score goal");
+const amount = rule((v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_ITEMS, "a positive amount");
+
 /** An object with exactly these keys; a key ending in "?" is optional. */
 const shape =
   (fields: Record<string, Check>): Check =>
@@ -120,9 +141,9 @@ const map =
 const click = shape({ fields: list(key), "glow?": list(key) });
 const base = { type: rule(() => true, ""), key, title: text };
 const PARTS: Record<string, Check> = {
-  value: shape(base),
-  tokens: shape({ ...base, "hideZero?": bool, "click?": click }),
-  cards: shape({ ...base, card: key, "click?": click }),
+  value: shape({ ...base, "goal?": goal }),
+  tokens: shape({ ...base, "hideZero?": bool, "click?": click, "limit?": amount, "pair?": amount }),
+  cards: shape({ ...base, card: key, "click?": click, "limit?": amount }),
   piles: shape({ ...base, "click?": click }),
   rows: shape({ ...base, card: key, rowTitle: text, "click?": click, "counts?": key, "deckClick?": click }),
 };
@@ -146,6 +167,7 @@ const presentation = shape({
       color: rule((v) => typeof v === "string" && COLOR.test(v), "a #rrggbb colour"),
       icon: rule((v) => (ICONS as readonly unknown[]).includes(v), `one of ${ICONS.join(", ")}`),
       "art?": key,
+      "wild?": bool,
     }),
   ),
   cards: map(
