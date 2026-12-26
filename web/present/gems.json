@@ -39,7 +39,7 @@
       "key": "players",
       "title": "Gracze",
       "parts": [
-        { "type": "value", "key": "score", "title": "Punkty" },
+        { "type": "value", "key": "score", "title": "Punkty", "goal": 15 },
         { "type": "tokens", "key": "tokens", "title": "Pigmenty", "hideZero": true, "limit": 10, "click": { "fields": ["token"] } },
         { "type": "cards", "key": "reserved", "title": "Rezerwa", "card": "window", "limit": 3, "click": { "fields": ["card"], "glow": ["buy"] } },
         { "type": "cards", "key": "cards", "title": "Kupione witraże", "card": "window" },
