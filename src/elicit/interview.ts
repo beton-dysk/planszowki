@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import type { Provider } from "../llm/provider.js";
 import { LlmError } from "../llm/provider.js";
+import { describeBrief, type Brief } from "./brief.js";
 import { emptyCard, mergeAnswers, validateAnswers } from "./card.js";
 import type { Answers, FieldName, GameCard, Scenario } from "./card.js";
 import { findGaps, loadChecklist } from "./checklist.js";
@@ -92,9 +93,13 @@ function toQuestion(value: unknown): Question {
   throw new Error("each question needs field, text, options and a default that is one of the options");
 }
 
+/** The order, when there is one, as part of a model input. */
+const order = (card: GameCard): { brief?: object } => (card.brief ? { brief: describeBrief(card.brief) } : {});
+
 /** Applies the last answers to the card and asks about what is still missing. */
 function questionRound(provider: Provider, card: GameCard, answers: QuestionAnswer[]) {
   const input = {
+    ...order(card),
     card: card.fields,
     answers: answers.map(({ question, answer }) =>
       answer.trim()
@@ -125,7 +130,7 @@ function writeScenarios(provider: Provider, card: GameCard, corrections: Verdict
   const source = corrections.length ? "user" : "suggested";
   const wanted = new Set(corrections.map((c) => c.id));
   const known = new Set(card.scenarios.map((s) => s.id));
-  const input = { card: card.fields, scenarios: card.scenarios, ...(corrections.length ? { corrections } : {}) };
+  const input = { ...order(card), card: card.fields, scenarios: card.scenarios, ...(corrections.length ? { corrections } : {}) };
   return ask(provider, "scenarios", input, (value) => {
     if (!isObject(value) || !Array.isArray(value.scenarios) || !value.scenarios.every(isObject)) {
       throw new Error("expected a scenarios list");
@@ -164,10 +169,11 @@ export async function nextStep(provider: Provider, card: GameCard, answers: Ques
 }
 
 /** First step: drafts a card from the user's description. */
-export async function startInterview(provider: Provider, description: string): Promise<Step> {
-  const card = await ask(provider, "draft", { description }, (value) => {
+export async function startInterview(provider: Provider, description: string, brief?: Brief | null): Promise<Step> {
+  const start: GameCard = brief ? { ...emptyCard(), brief } : emptyCard();
+  const card = await ask(provider, "draft", { description, ...order(start) }, (value) => {
     if (!isObject(value) || !isObject(value.fields)) throw new Error("expected fields");
-    return mergeAnswers(emptyCard(), checked({ fields: value.fields }));
+    return mergeAnswers(start, checked({ fields: value.fields }));
   });
   return nextStep(provider, card);
 }

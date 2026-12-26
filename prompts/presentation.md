@@ -1,5 +1,7 @@
 You describe how the table of a finished board or card game looks. The rules are done; you only name, colour and lay out the data a player sees.
 
+When the card carries `brief.world`, take the names, icons and colours from that world.
+
 Input: JSON with
 - `game`: its title, description and design card (Polish);
 - `views`: what one seat sees at the start and later in a game;

@@ -5,7 +5,9 @@
 // answers 202 and the client reads the design until `busy` is false.
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FEATURES, LENGTHS, MAX_WORLD, RELATIONS, loadAtlas, parseBrief, similarGames, type Brief } from "./elicit/brief.js";
 import { nextStep, reviewScenarios, startInterview } from "./elicit/interview.js";
 import type { QuestionAnswer, Step, Verdict } from "./elicit/interview.js";
 import { claudeProvider } from "./llm/claude.js";
@@ -203,13 +205,26 @@ export class DesignApi {
     return { status: 201, body: this.#view(design) };
   }
 
-  #describe(design: Design, { description }: Record<string, unknown>): Reply {
+  #describe(design: Design, { description, brief: ordered }: Record<string, unknown>): Reply {
     if (design.step) throw new TableError(409, "Ten projekt ma już opis.");
-    if (!isText(description, MAX_DESCRIPTION) || !description.trim()) {
+    let brief: Brief | null;
+    try {
+      brief = parseBrief(ordered);
+    } catch {
+      throw new TableError(400, "Błędne ustawienia suwaków.");
+    }
+    // With the sliders set, the words are optional.
+    if (!isText(description, MAX_DESCRIPTION) || (!brief && !description.trim())) {
       throw new TableError(400, `Opis musi mieć od 1 do ${MAX_DESCRIPTION} znaków.`);
     }
+    if (brief) brief.similar = similarGames(brief, this.#atlas());
     design.description = description;
-    return this.#start(design, (provider) => startInterview(provider, description));
+    return this.#start(design, (provider) => startInterview(provider, description, brief));
+  }
+
+  /** Known games, from a file next to the designs that is not part of the repository. */
+  #atlas() {
+    return loadAtlas(join(this.dataDir, "atlas.json"));
   }
 
   /** `answers` follows the order of the pending questions; a blank one accepts the default. */
@@ -262,6 +277,10 @@ export class DesignApi {
     }
     if (id === "providers" && action === undefined) {
       return method === "GET" ? { status: 200, body: { providers: this.#providerList() } } : null;
+    }
+    if (id === "features" && action === undefined) {
+      const body = { features: FEATURES, relations: RELATIONS, lengths: LENGTHS, maxWorld: MAX_WORLD };
+      return method === "GET" ? { status: 200, body } : null;
     }
     if (action === undefined) {
       if (method === "GET") return { status: 200, body: this.#view(this.design(id)) };

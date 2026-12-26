@@ -2,6 +2,8 @@
 // It is the memory of the elicitation (no chat history), and its confirmed scenarios
 // later become tests. Text values are written in Polish.
 
+import type { Brief } from "./brief.js";
+
 /** Where a value comes from. */
 export type Source = "user" | "suggested" | "assumed" | "empty";
 
@@ -57,6 +59,8 @@ export type FieldName = keyof FieldValues;
 export type Fields = { [K in FieldName]: Field<FieldValues[K]> };
 
 export interface GameCard {
+  /** What the user ordered with the sliders; absent for a game described in words only. */
+  brief?: Brief;
   fields: Fields;
   scenarios: Scenario[];
 }
@@ -168,7 +172,7 @@ function checkShape(input: unknown, complete: boolean): string[] {
   if (!isObject(input)) return ["expected an object"];
   const errors: string[] = [];
   for (const key of Object.keys(input)) {
-    if (key !== "fields" && key !== "scenarios") errors.push(`${key}: unknown property`);
+    if (key !== "fields" && key !== "scenarios" && !(complete && key === "brief")) errors.push(`${key}: unknown property`);
   }
   if (complete || input.fields !== undefined) {
     const fields = input.fields;

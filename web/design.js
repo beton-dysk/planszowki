@@ -156,18 +156,95 @@ function radio(name, value, text) {
   return el("label", { className: "option" }, node, el("span", {}, text));
 }
 
-function descriptionForm(design, send) {
-  const text = field("textarea", "description", { rows: 10, maxLength: 8000, value: design.description ?? "" });
+const STRENGTH = ["obojętne", "szczypta", "szczypta", "trochę", "trochę", "ważne", "ważne", "ważne", "rdzeń gry", "rdzeń gry", "rdzeń gry"];
+
+/** A select whose choice is kept in the draft. */
+function choice(name, options) {
+  const node = el(
+    "select",
+    {},
+    el("option", { value: "" }, "obojętne"),
+    ...Object.entries(options).map(([value, text]) => el("option", { value }, text)),
+  );
+  node.value = draft.values[name] ?? "";
+  node.addEventListener("change", () => (draft.values[name] = node.value));
+  return node;
+}
+
+/** The sliders: what the user wants in the game. Returns the elements and a reader. */
+function orderForm({ features, relations, lengths, maxWorld }) {
+  const warning = el("p", { className: "failure", role: "status" });
+  const check = () => {
+    const cores = features.filter((f) => f.group === "mechanics" && Number(draft.values[`f-${f.id}`]) >= 8).length;
+    warning.textContent = cores > 2 ? "Rdzeń gry to najwyżej dwie mechaniki. Przy większej liczbie gra zwykle się rozmywa." : "";
+  };
+  const slider = (feature) => {
+    const node = field("input", `f-${feature.id}`, { type: "range", min: "0", max: "10", step: "1", value: "0" });
+    const word = el("span", { className: "strength" }, STRENGTH[node.value]);
+    node.addEventListener("input", () => {
+      word.textContent = STRENGTH[node.value];
+      check();
+    });
+    return el("label", { className: "slider" }, el("span", {}, feature.name), word, node);
+  };
+  const group = (name) => features.filter((f) => f.group === name).map(slider);
+  const relation = choice("relation", relations);
+  const length = choice("length", lengths);
+  const world = field("input", "world", { type: "text", maxLength: maxWorld, placeholder: "np. stacja badawcza na Europie" });
+  const nodes = [
+    el("label", {}, "Kto z kim gra: ", relation),
+    el("label", {}, "Długość partii: ", length),
+    el("label", {}, "Świat gry (nazwy i kolory)", world),
+    el("h3", {}, "Mechaniki"),
+    ...group("mechanics"),
+    warning,
+    el("details", {}, el("summary", {}, "Więcej suwaków"), ...group("luck"), ...group("shape")),
+  ];
+  check();
+  const read = () => ({
+    relation: relation.value,
+    length: length.value,
+    world: world.value,
+    features: Object.fromEntries(
+      features.map((f) => [f.id, Number(draft.values[`f-${f.id}`] ?? 0) / 10]).filter(([, weight]) => weight > 0),
+    ),
+  });
+  return { nodes, read };
+}
+
+function descriptionForm(design, send, options) {
+  const text = field("textarea", "description", { rows: 6, maxLength: 8000, value: design.description ?? "" });
+  const order = orderForm(options);
   return el(
     "section",
     {},
-    el("h2", {}, "Opisz grę"),
-    el("label", {}, "Napisz własnymi słowami, o czym jest gra i jak się w nią gra.", text),
-    button("Wyślij opis", async () => {
-      if (!text.value.trim()) return (errorBox.textContent = "Najpierw napisz opis.");
-      await send("description", { description: text.value });
+    el("h2", {}, "Jaka ma być gra"),
+    ...order.nodes,
+    el("label", {}, "Opis własnymi słowami: mechaniki, zasady, pomysły. Przy ustawionych suwakach może być pusty.", text),
+    button("Stwórz projekt gry", async () => {
+      const brief = order.read();
+      const ordered = brief.relation || brief.length || brief.world.trim() || Object.keys(brief.features).length;
+      if (!text.value.trim() && !ordered) return (errorBox.textContent = "Napisz opis albo ustaw suwaki.");
+      await send("description", { description: text.value, brief });
     }),
   );
+}
+
+/** What was ordered, and the known games it resembles. */
+function orderView({ brief }, options) {
+  if (!brief) return [];
+  const names = Object.fromEntries(options.features.map((f) => [f.id, f.name]));
+  const wanted = Object.entries(brief.features)
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, weight]) => `${names[id] ?? id}: ${STRENGTH[Math.round(weight * 10)]}`);
+  const lines = [
+    brief.relation && `Gracze: ${options.relations[brief.relation]}`,
+    brief.length && `Długość: ${options.lengths[brief.length]}`,
+    brief.world && `Świat: ${brief.world}`,
+    ...wanted,
+    brief.similar?.length && `Podobne znane gry: ${brief.similar.map((g) => g.name).join(", ")}`,
+  ].filter(Boolean);
+  return [el("section", {}, el("h2", {}, "Zamówienie"), bullets(lines))];
 }
 
 function questionsForm({ questions }, send) {
@@ -369,7 +446,7 @@ function gameSection(current, designId) {
 }
 
 async function designPage(current, id) {
-  const { providers } = await api("/providers");
+  const [{ providers }, options] = await Promise.all([api("/providers"), api("/features")]);
 
   const show = (design) => {
     if (current !== page) return;
@@ -391,7 +468,7 @@ async function designPage(current, id) {
 
     let action;
     if (busy) action = el("p", { role: "status" }, "Model pracuje… To może potrwać kilka minut.");
-    else if (!step) action = descriptionForm(design, send);
+    else if (!step) action = descriptionForm(design, send, options);
     else if (step.kind === "questions") action = questionsForm(step, send);
     else if (step.kind === "scenarios") action = scenariosForm(step, send);
     else action = el("p", { role: "status" }, el("strong", {}, "Gotowe: karta gry jest kompletna."));
@@ -401,6 +478,7 @@ async function designPage(current, id) {
       el("label", {}, "Dostawca modelu: ", select),
       el("p", {}, tokens(design.tokens)),
       action,
+      ...(step ? orderView(step.card, options) : []),
       ...(step?.kind === "done" ? [gameSection(current, design.id)] : []),
       ...(step ? [cardView(step.card)] : []),
     );
