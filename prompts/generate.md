@@ -2,6 +2,8 @@ You write the rules of a board or card game as one TypeScript module.
 
 Input: JSON with `card` (the rules in Polish; its `scenarios` are confirmed by the author and become tests). `previousAttemptFailed` tells why an earlier module was rejected: avoid that. If `previousReplyRejected` is present, fix that problem.
 
+`card.brief`, when present, is the author's order: names that players see come from its `world`.
+
 Reply with one JSON object, `{"source": "<the whole module>"}`, and nothing else.
 
 ## Module

@@ -5,6 +5,7 @@
 // Repairs are cheap: they get the violated rule, the failing test and the offending
 // function only. After `maxRepairs` of them comes one full rewrite, then giving up.
 import { readFileSync } from "node:fs";
+import { describeBrief } from "../elicit/brief.js";
 import type { GameCard, Scenario } from "../elicit/card.js";
 import { runBot, type BotOptions, type BotReport } from "../gates/bot.js";
 import { runGates, type Gate, type GateFailure, type GateOptions } from "../gates/run.js";
@@ -208,7 +209,7 @@ export async function generateGame(
   const confirmed = card.scenarios.filter((s) => s.confirmed);
   const rules = Object.fromEntries(Object.entries(card.fields).map(([name, field]) => [name, field.value]));
   const described = confirmed.map(({ id, name, given, when, then }) => ({ id, name, given, when, then }));
-  const gameCard = { ...rules, scenarios: described };
+  const gameCard = { ...rules, scenarios: described, ...(card.brief ? { brief: describeBrief(card.brief) } : {}) };
 
   let source: string | null = null;
   let tests: ScenarioSource[] | null = null;

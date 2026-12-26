@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { DesignApi, Reply } from "./design-api.js";
+import { describeBrief } from "./elicit/brief.js";
 import type { GameCard } from "./elicit/card.js";
 import { workerRunners } from "./gates/in-worker.js";
 import { generateGame, type GenerateOptions } from "./generate/generate.js";
@@ -75,7 +76,10 @@ export class GenerateApi {
 
   /** Puts a new presentation into `game`; on failure it keeps what it had. */
   async #present(game: GeneratedGame, provider: Provider, card: GameCard | undefined): Promise<void> {
-    const fields = card && Object.fromEntries(Object.entries(card.fields).map(([name, f]) => [name, f.value]));
+    const fields = card && {
+      ...Object.fromEntries(Object.entries(card.fields).map(([name, f]) => [name, f.value])),
+      ...(card.brief ? { brief: describeBrief(card.brief) } : {}),
+    };
     const { presentation, usage } = await presentGame(provider, {
       gameId: PUBLIC_PREFIX + game.id,
       source: game.source!,
