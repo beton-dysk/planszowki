@@ -186,7 +186,9 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
       return { id, n, zone: zone.name, moves: reach(mine) };
     });
     const sorted = inOrder(symbols, tokens.map((t) => t.id)).map((id) => tokens.find((t) => t.id === id));
-    return { name: zone.name, moves, tokens: zone.hideZero ? sorted.filter((t) => t.n) : sorted };
+    // `ids` keeps the kinds a hidden zero would drop, so that their places stay.
+    const ids = sorted.map((t) => t.id);
+    return { name: zone.name, moves, ids, tokens: zone.hideZero ? sorted.filter((t) => t.n) : sorted, limit: zone.limit, pair: zone.pair };
   };
 
   // Piles are only written out, so their moves stay buttons of their own.
@@ -225,7 +227,7 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
     if (zone.type === "tokens" && isObject(value)) into.banks.push({ ...tokenList(value, named, clickable), title: zone.title });
     else if (zone.type === "cards" && Array.isArray(value)) {
       const list = value.map((c) => makeCard(c, zone.card, named, matching(options, named.click, own(c, styles[zone.card].id))));
-      into.lists.push({ name: named.name, key: zone.key, title: zone.title, style: zone.card, click: zone.click, cards: list });
+      into.lists.push({ name: named.name, key: zone.key, title: zone.title, style: zone.card, click: zone.click, limit: zone.limit, cards: list });
     } else if (zone.type === "rows" && Array.isArray(value) && value.every(Array.isArray)) {
       const style = styles[zone.card];
       const counts = zone.counts ? own(data, zone.counts) : undefined;
@@ -325,6 +327,36 @@ function costColumns(symbols, styles, accents) {
   if (!Object.values(styles).some((s) => s.accent)) return [];
   const all = Object.keys(symbols).filter((id) => !symbols[id].wild);
   return all.length <= MAX_COLUMNS ? all : inOrder(symbols, accents);
+}
+
+/**
+ * The resources that have a column in a player's area: every one that a bank can hold or a
+ * card can give, in the order of the symbols, the wild ones last. They do not depend on what
+ * the player has, so that a column never moves. `pile` says whether bought cards go there.
+ */
+export function resourceColumns(table) {
+  const banks = [...table.banks, ...table.players.flatMap((p) => p.banks)];
+  const colours = [...(table.columns ?? []), ...(table.accents ?? [])];
+  const wild = (id) => Boolean(own(table.symbols, id)?.wild);
+  return inOrder(table.symbols, new Set([...colours, ...banks.flatMap((bank) => bank.ids)]))
+    .sort((a, b) => wild(a) - wild(b))
+    .map((id) => ({ id, pile: !wild(id) && colours.includes(id) }));
+}
+
+/** Places for a player's awards of one list: one for every such card that is in the game. */
+export function awardPlaces(table, list) {
+  const taken = table.players.flatMap((p) => p.awards).filter((l) => l.style === list.style);
+  const left = table.sides.filter((side) => side.style === list.style);
+  return [...taken, ...left].reduce((sum, l) => sum + l.cards.length, 0);
+}
+
+/**
+ * The "take two" mark of a shared stack: null below the threshold, "now" when a move of the
+ * viewing seat takes two of them, otherwise "reached". Wild tokens are never taken in pairs.
+ */
+export function pairMark(table, bank, { id, n }) {
+  if (!bank.pair || n < bank.pair || own(table.symbols, id)?.wild) return null;
+  return bank.moves.some((m) => countOf(m.need, id) >= 2) ? "now" : "reached";
 }
 
 /**

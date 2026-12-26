@@ -100,32 +100,77 @@ function mark(ui, id, size) {
 }
 
 /**
- * A physical stack of `count` tokens; 0,0 is the centre of the bottom disc. Every disc sticks
- * out by `step` below the next one and has a bright edge, so that they can be counted by eye.
+ * A physical stack of `count` tokens; 0,0 is the centre of the bottom disc. It is a pile of
+ * solid discs: each one sticks out by `step` below the next and has one bright edge, so that
+ * they can be counted by eye. Only a disc with nothing on it shows the token's face. An
+ * empty stack keeps a dim token in its place.
  */
 export function stack(ui, id, { count, size, step = size * 0.13, lifted = 0 }) {
   const node = new Container();
   const shown = Math.min(count, 12);
-  const rise = Math.min(step, (step * 6) / Math.max(1, shown - 1));
-  node.addChild(new Graphics().ellipse(0, size * 0.42, size * 0.54, size * 0.16).fill({ color: "#000000", alpha: 0.35 }));
-  if (!shown) {
-    node.addChild(new Graphics().circle(0, 0, size * 0.44).fill({ color: "#ffffff", alpha: 0.04 }).stroke({ color: THEME.quiet, width: 2, alpha: 0.3 }));
+  if (!(shown > 0)) {
+    const ghost = token(ui, id, size);
+    ghost.alpha = 0.22;
+    node.addChild(ghost);
     return node;
   }
-  const raised = Math.min(lifted, shown);
+  const rise = Math.min(step, (step * 6) / Math.max(1, shown - 1));
+  node.addChild(new Graphics().ellipse(0, size * 0.42, size * 0.54, size * 0.16).fill({ color: "#000000", alpha: 0.35 }));
+  const raised = Math.max(0, Math.min(lifted, shown));
   const r = size / 2;
   for (let i = 0; i < shown; i++) {
     const up = i >= shown - raised;
     const y = -i * rise - (up ? size * 0.3 + (i - (shown - raised)) * rise : 0);
     if (up) node.addChild(new Graphics().circle(0, y, size * 0.6).fill({ color: THEME.cream, alpha: 0.25 }));
-    const disc = token(ui, id, size);
-    disc.y = y;
-    node.addChild(disc);
-    const edge = new Graphics()
-      .arc(0, y, r - 0.5, 0.08 * Math.PI, 0.92 * Math.PI)
-      .stroke({ color: "#ffffff", alpha: 0.75, width: Math.max(1, size * 0.022) });
-    node.addChild(edge);
+    if (i === shown - 1 || i === shown - raised - 1) {
+      const face = token(ui, id, size);
+      face.y = y;
+      node.addChild(face);
+    } else {
+      node.addChild(new Graphics().circle(0, y, r - 0.5).fill(colorOf(ui, id)).stroke({ color: THEME.ink, width: size * 0.035 }));
+    }
+    node.addChild(
+      new Graphics()
+        .arc(0, y, r - size * 0.04, 0.12 * Math.PI, 0.88 * Math.PI)
+        .stroke({ color: THEME.cream, alpha: 0.85, width: Math.max(1.2, size * 0.025) }),
+    );
   }
+  return node;
+}
+
+/** An exact number beside or on a stack, centred on 0,0; dim when there is nothing. */
+export function countPlate(ui, n, size) {
+  const node = new Container();
+  const words = text(ui, n, { size: size * 0.7, color: THEME.ink, anchor: [0.5, 0.5], font: THEME.digits });
+  const width = Math.max(size, words.width + size * 0.4);
+  node.addChild(new Graphics().roundRect(-width / 2, -size / 2, width, size, size * 0.2).fill(THEME.card), words);
+  if (!n) node.alpha = 0.45;
+  return node;
+}
+
+/** The "take two" mark, centred on 0,0; it has the accent only while it can be done now. */
+export function pairBadge(ui, now) {
+  const color = now ? THEME.can : THEME.quiet;
+  return new Container({
+    children: [
+      new Graphics().roundRect(-22, -14, 44, 28, 14).fill(THEME.zone).stroke({ color, width: now ? 3 : 1.5 }),
+      text(ui, "×2", { size: 18, color, anchor: [0.5, 0.52], font: THEME.digits }),
+    ],
+  });
+}
+
+/** A round place for an award, centred on 0,0: a crown once it is taken. */
+export function awardSlot(ui, taken, size) {
+  const node = new Container();
+  const circle = new Graphics().circle(0, 0, size / 2);
+  if (!taken) {
+    node.addChild(circle.fill({ color: "#ffffff", alpha: 0.03 }).stroke({ color: THEME.quiet, width: 1.5, alpha: 0.6 }));
+    return node;
+  }
+  const crown = new Graphics().path(new GraphicsPath(SHAPES.crown)).fill(THEME.cream);
+  crown.pivot.set(12, 12);
+  crown.scale.set((size * 0.6) / 24);
+  node.addChild(circle.fill(THEME.zoneActive).stroke({ color: THEME.cream, width: 2 }), crown);
   return node;
 }
 
@@ -285,8 +330,8 @@ export function cardFace(ui, card, width, height) {
   return node;
 }
 
-/** A dashed rounded box: the place of something that has run out. */
-function dashed(width, height, radius) {
+/** A dashed rounded box: the place of something that is not there. */
+export function dashed(width, height, radius) {
   const g = new Graphics();
   const dash = 9;
   const gap = 7;

@@ -22,7 +22,7 @@
   },
   "hide": ["names", "result"],
   "zones": [
-    { "type": "tokens", "key": "bank", "title": "Bank pigmentów", "click": { "fields": ["color", "colors"] } },
+    { "type": "tokens", "key": "bank", "title": "Bank pigmentów", "pair": 4, "click": { "fields": ["color", "colors"] } },
     {
       "type": "rows",
       "key": "market",
@@ -40,8 +40,8 @@
       "title": "Gracze",
       "parts": [
         { "type": "value", "key": "score", "title": "Punkty" },
-        { "type": "tokens", "key": "tokens", "title": "Pigmenty", "hideZero": true, "click": { "fields": ["token"] } },
-        { "type": "cards", "key": "reserved", "title": "Rezerwa", "card": "window", "click": { "fields": ["card"], "glow": ["buy"] } },
+        { "type": "tokens", "key": "tokens", "title": "Pigmenty", "hideZero": true, "limit": 10, "click": { "fields": ["token"] } },
+        { "type": "cards", "key": "reserved", "title": "Rezerwa", "card": "window", "limit": 3, "click": { "fields": ["card"], "glow": ["buy"] } },
         { "type": "cards", "key": "cards", "title": "Kupione witraże", "card": "window" },
         { "type": "cards", "key": "patrons", "title": "Mecenasi", "card": "patron" }
       ]

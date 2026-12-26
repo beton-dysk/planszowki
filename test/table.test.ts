@@ -268,3 +268,59 @@ test("the enlarged view of an opponent does not reveal a hidden reserved card", 
   assert.equal(typeof mine.id, "number", "the owner sees the card");
   assert.ok(mine.cost.length > 0);
 });
+
+const resources = ["cinnabar", "lapis", "malachite", "ochre", "soot"];
+/** A two-seat gems view with the given bank and own tokens. */
+const holding = (bank: number, tokens: Record<string, number>) => ({
+  bank: Object.fromEntries([...resources, "gold"].map((id) => [id, bank])),
+  market: [[], [], []],
+  patrons: [{ id: 1, name: "a", points: 3, need: {} }],
+  players: [0, 1].map((seat) => ({
+    score: 0,
+    tokens: Object.fromEntries([...resources, "gold"].map((id) => [id, seat ? 0 : (tokens[id] ?? 0)])),
+    reserved: [],
+    cards: [],
+    patrons: [],
+  })),
+});
+
+test("every resource keeps a column, the wild one last, with nothing and with a lot", () => {
+  for (const tokens of [{}, { gold: 1, soot: 7 }] as Record<string, number>[]) {
+    const table = model.buildTable(gems(), holding(4, tokens), { seat: 0, options: [] });
+    const columns = model.resourceColumns(table);
+    assert.deepEqual(columns.map((c: any) => c.id), [...resources, "gold"]);
+    assert.deepEqual(columns.map((c: any) => c.pile), [true, true, true, true, true, false]);
+  }
+});
+
+test("the limits of the presentation reach the table, and every award has a place", () => {
+  const table = model.buildTable(gems(), holding(4, {}), { seat: 0, options: [] });
+  const me = table.players[0];
+  assert.equal(me.banks[0].limit, 10);
+  assert.equal(me.hands[0].limit, 3);
+  assert.equal(model.awardPlaces(table, me.awards[0]), 1);
+});
+
+test("a stack is marked from the pair threshold, with the accent only when two can be taken", () => {
+  const options = [{ type: "takeTwo", color: "lapis" }, { type: "take", colors: ["cinnabar", "lapis"] }];
+  const mark = (n: number, id: string) => {
+    const table = model.buildTable(gems(), holding(n, {}), { seat: 0, options });
+    const [bank] = table.banks;
+    return model.pairMark(table, bank, bank.tokens.find((t: any) => t.id === id));
+  };
+  assert.equal(mark(3, "lapis"), null);
+  assert.equal(mark(4, "lapis"), "now");
+  assert.equal(mark(4, "cinnabar"), "reached");
+  assert.equal(mark(5, "gold"), null, "a wild token is never taken in pairs");
+});
+
+test("a presentation without hints marks no pair and no limit", () => {
+  const plain = gems();
+  for (const zone of plain.zones) {
+    delete zone.pair;
+    for (const part of zone.parts ?? []) delete part.limit;
+  }
+  const table = model.buildTable(plain, holding(7, {}), { seat: 0, options: [] });
+  assert.equal(table.players[0].banks[0].limit, undefined);
+  assert.equal(model.pairMark(table, table.banks[0], table.banks[0].tokens[0]), null);
+});

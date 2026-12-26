@@ -87,13 +87,23 @@ Every zone has `type`, `key` (where its data is in the view) and `title`.
 | `type` | Data | Extra fields |
 |---|---|---|
 | `value` | anything small, e.g. a score | |
-| `tokens` | object: symbol id → count | `hideZero?`, `click?` |
-| `cards` | list of card objects | `card`, `click?` |
+| `tokens` | object: symbol id → count | `hideZero?`, `click?`, `limit?`, `pair?` |
+| `cards` | list of card objects | `card`, `click?`, `limit?` |
 | `rows` | list of lists of card objects | `card`, `rowTitle`, `click?`, `counts?` (view key with one deck size per row), `deckClick?` |
 | `piles` | list or object of counts | `click?` |
 | `players` | list with one object per seat | `parts` (zones of the types above, keys relative to the player), `hide?` |
 
 Data that does not have the expected shape is shown as a list. A missing key shows nothing.
+
+`limit` and `pair` are hints (1 to 64) that only change how the own area and the bank look;
+the rules still decide what is allowed. A game without them shows neither mark.
+
+- `limit` on a player's `tokens`: the most tokens a player may hold, drawn as empty places in
+  groups of five that fill up.
+- `limit` on a player's `cards` (the reserve): the number of card places; the empty ones are
+  drawn dashed.
+- `pair` on shared `tokens`: a "×2" mark stands by every stack with at least this many tokens
+  (never a `wild` one). It has the accent colour when the player may take two now.
 
 ## Clicks
 
@@ -122,7 +132,7 @@ style has an `accent` are piles by colour, and other `cards` are awards.
 | Module | What it holds |
 |---|---|
 | `model.js` | what is on the table and which moves each piece makes (no drawing) |
-| `components.js` | token, token stack, card, deck, pile of cards, button |
+| `components.js` | token, token stack, count plate, card, deck, pile of cards, award slot, button |
 | `seats.js` | own area and opponent |
 | `scene.js` | layout for wide and narrow windows, clicks, flying pieces |
 | `view.js` | the page around the canvas: the list of moves and the log |
@@ -134,6 +144,11 @@ on a dark pill; a card with a `title` asks for cards only. The accent colour (cy
 only "you can do this now": a frame on a card that lights up, and the button that plays a
 move. When more than half of the market lights up, the frames go and the other cards are
 dimmed. A deck is thicker by one edge for every five cards left.
+
+The own area has one column per resource (the order of `symbols`, `wild` ones last) with the
+pile of bought cards and the token stack side by side on one baseline. A column never moves
+or disappears: at zero it shows a dim place and a dim symbol. Then come the token limit and
+the award places, and the reserve with full card faces.
 
 A move is made by clicking: tokens are lifted and then confirmed, a card or deck opens a
 large copy with a button per move. A button is named by the start of the move's `label`
