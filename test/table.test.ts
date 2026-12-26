@@ -331,3 +331,13 @@ test("without a score goal the score is never marked", () => {
   assert.equal(table.players[0].near, false);
 });
 
+
+test("empty lists are not written, and listed items read as names", async () => {
+  const { written } = await import(new URL("../../web/table/model.js", import.meta.url).href);
+  const values = [
+    { title: "Moduły", value: [] },
+    { title: "Odrzucone", value: [{ name: "Reaktor" }, "Wiertło"] },
+    { title: "Punkty", value: 0 },
+  ];
+  assert.deepEqual(written([{ title: "Stosy", text: "" }], values), ["Odrzucone: Reaktor, Wiertło", "Punkty: 0"]);
+});

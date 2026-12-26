@@ -3,8 +3,8 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Texture } from "../vendor/pixi.js";
 import { createPictures } from "./assets.js";
 import { AWARD, THEME, awardRow, button, cardFace, clickable, countPlate, deck, stack, text, token } from "./components.js";
-import { awardNeeds, awardSlots, details, exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
-import { OPPONENT, opponent, ownArea, playerCard, written } from "./seats.js";
+import { awardNeeds, awardSlots, details, exact, findCard, missing, parseZone, pieces, sameZone, toggle, verb, written } from "./model.js";
+import { OPPONENT, opponent, ownArea, playerCard } from "./seats.js";
 
 const FLIGHT_MS = 550;
 const PAUSE_MS = 450;
