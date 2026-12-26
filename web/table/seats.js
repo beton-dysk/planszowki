@@ -9,8 +9,14 @@ import { awardPlaces, resourceColumns } from "./model.js";
 
 export const playerName = (player) => `Gracz ${player.seat + 1}`;
 
+/**
+ * The colour of small words: brighter on the light behind the player to move, and always in the
+ * seat's own area, so that they stay readable while it is dim.
+ */
+const quietFor = (ui, seat) => (ui.toMove === seat || ui.model.seat === seat ? THEME.cream : THEME.quiet);
+
 /** The turn order number in a circle; it shines while that player decides. */
-function order(ui, player, radius) {
+export function order(ui, player, radius) {
   const node = new Container();
   const active = ui.toMove === player.seat;
   if (active) node.addChild(new Graphics().circle(0, 0, radius + 8).fill({ color: THEME.cream, alpha: 0.25 }));
@@ -70,7 +76,7 @@ export const written = (piles, values) => [
 /** The points out of the goal: centred on x,y, or from x on with `left`. `most` is the widest. */
 function score(ui, parent, player, x, y, { size, most = Infinity, left = false }) {
   const color = ui.winners.includes(player.seat) ? "#ffffff" : THEME.cream;
-  const node = scoreMark(ui, player.score, { goal: player.goal, near: player.near, size, color });
+  const node = scoreMark(ui, player.score, { goal: player.goal, near: player.near, size, color, quiet: quietFor(ui, player.seat) });
   const { boxWidth: w, boxHeight: h } = node;
   node.scale.set(Math.min(1, most / w));
   place(ui, parent, node, left ? x + w / 2 : x, y, {
@@ -148,7 +154,7 @@ export function opponent(ui, player) {
   x = columns(ui, below, player, SMALL_COLUMN) + 14;
   for (const hand of player.hands) {
     const width = handWidth(hand, SMALL_HAND);
-    handArea(ui, below, hand, x, { ...SMALL_HAND, width, y: base - SMALL_HAND.cardH, bare: true });
+    handArea(ui, below, hand, x, { ...SMALL_HAND, width, y: base - SMALL_HAND.cardH, bare: true, color: quietFor(ui, s) });
     x += width + 10;
   }
   x -= player.hands.length ? 10 : 14;
@@ -248,7 +254,7 @@ function limitDots(ui, held, limit) {
 function holdings(ui, player) {
   const node = new Container();
   const label = (words, y) =>
-    place(ui, node, text(ui, words, { size: 15, color: THEME.quiet, anchor: [0, 0.5], font: THEME.digits }), 0, y);
+    place(ui, node, text(ui, words, { size: 15, color: quietFor(ui, player.seat), anchor: [0, 0.5], font: THEME.digits }), 0, y);
   let y = 24;
   for (const bank of player.banks.filter((b) => b.limit)) {
     const held = bank.tokens.reduce((sum, t) => sum + t.n, 0);
@@ -283,12 +289,12 @@ const handWidth = (hand, { cardW, space = 10 }) => (hand.limit ?? 3) * (cardW + 
  * A reserve or hand in `width` units: the card faces, then the empty places. A `bare` one, of
  * an opponent, has only its name above the cards.
  */
-function handArea(ui, parent, hand, x, { width, cardW, cardH, y = 0, space = 10, bare = false }) {
+function handArea(ui, parent, hand, x, { width, cardW, cardH, y = 0, space = 10, bare = false, color = THEME.quiet }) {
   zone(ui, parent, hand.name, x, y, width, cardH);
   const places = bare ? hand.cards.length : Math.max(hand.cards.length, handPlaces(hand));
   // More cards than fit lie over one another.
   const step = places > 1 ? Math.min(cardW + space, (width - cardW) / (places - 1)) : 0;
-  const name = (size, options) => text(ui, hand.title.toLowerCase(), { size, color: THEME.quiet, font: THEME.digits, ...options });
+  const name = (size, options) => text(ui, hand.title.toLowerCase(), { size, color, font: THEME.digits, ...options });
   if (bare && hand.title) place(ui, parent, name(14, { anchor: [0, 1] }), x, y - 4);
   for (let i = hand.cards.length; !bare && i < places; i++) {
     const empty = new Container({ children: [dashed(cardW, cardH, cardW * 0.067)] });
@@ -317,8 +323,6 @@ export function ownArea(ui, player, { width, narrow }) {
   place(ui, identity, order(ui, player, 17), 20, 22);
   place(ui, identity, text(ui, "Ty", { size: 28, anchor: [0, 0.5] }), 46, 22);
   if (player.score !== undefined) score(ui, identity, player, 62, 78, { size: player.goal === undefined ? 70 : 60, most: 128 });
-  const turn = ui.toMove === s ? "Twój ruch" : ui.toMove === null ? "Koniec" : "Czekasz";
-  place(ui, identity, text(ui, turn, { size: 19, color: ui.toMove === s ? THEME.cream : THEME.quiet, anchor: [0.5, 0.5] }), 62, 128);
   const identityWidth = 130;
 
   const resources = new Container();
@@ -341,7 +345,7 @@ export function ownArea(ui, player, { width, narrow }) {
   player.hands.forEach((hand, i) => {
     const wanted = hand.limit ? fixed[i] : hand.cards.length * (cardW + 10) - 10;
     const w = Math.max(fixed[i], Math.min(wanted, fixed[i] + Math.max(0, spare) / player.hands.length));
-    handArea(ui, hands, hand, cardsWidth, { width: w, cardW, cardH });
+    handArea(ui, hands, hand, cardsWidth, { width: w, cardW, cardH, color: quietFor(ui, s) });
     cardsWidth += w + 20;
   });
   cardsWidth = Math.max(0, cardsWidth - 20);

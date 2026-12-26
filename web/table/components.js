@@ -119,13 +119,13 @@ export function cardMarker(ui, id, width, height, { filled = true, edge = THEME.
  * A score with its goal, centred on 0,0. On a light plate when the goal is within one move.
  * `boxWidth` and `boxHeight` hold the plate whether it is drawn or not.
  */
-export function scoreMark(ui, score, { goal, near = false, size, color = THEME.cream }) {
+export function scoreMark(ui, score, { goal, near = false, size, color = THEME.cream, quiet = THEME.quiet }) {
   const node = new Container();
   const big = text(ui, score, { size, color: near ? THEME.ink : color, anchor: [0, 0.5], font: THEME.digits });
   const small =
     goal === undefined
       ? null
-      : text(ui, `z ${goal}`, { size: Math.max(15, size * 0.4), color: near ? THEME.ink : THEME.quiet, anchor: [0, 0.5], font: THEME.digits });
+      : text(ui, `z ${goal}`, { size: Math.max(15, size * 0.4), color: near ? THEME.ink : quiet, anchor: [0, 0.5], font: THEME.digits });
   const width = big.width + (small ? size * 0.14 + small.width : 0);
   node.boxWidth = width + size * 0.4;
   node.boxHeight = size * 1.15;
