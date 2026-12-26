@@ -35,7 +35,13 @@ export interface Click {
 }
 
 export type Part =
-  | { type: "value"; key: string; title: string }
+  | {
+      type: "value";
+      key: string;
+      title: string;
+      /** On a player's score: the points that end the game, shown beside it. */
+      goal?: number;
+    }
   | {
       type: "tokens";
       key: string;
@@ -96,6 +102,7 @@ const text = rule((v) => typeof v === "string" && v.length > 0 && v.length <= 60
 const bool = rule((v) => typeof v === "boolean", "a boolean");
 const integer = rule((v) => Number.isInteger(v) && Math.abs(v as number) <= 1000, "a small integer");
 
+const goal = rule((v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000, "a score goal");
 const amount = rule((v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_ITEMS, "a positive amount");
 
 /** An object with exactly these keys; a key ending in "?" is optional. */
@@ -134,7 +141,7 @@ const map =
 const click = shape({ fields: list(key), "glow?": list(key) });
 const base = { type: rule(() => true, ""), key, title: text };
 const PARTS: Record<string, Check> = {
-  value: shape(base),
+  value: shape({ ...base, "goal?": goal }),
   tokens: shape({ ...base, "hideZero?": bool, "click?": click, "limit?": amount, "pair?": amount }),
   cards: shape({ ...base, card: key, "click?": click, "limit?": amount }),
   piles: shape({ ...base, "click?": click }),

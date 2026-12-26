@@ -2,9 +2,9 @@
 // the last moves. What is shown comes from model.js, the pieces from components.js and seats.js.
 import { Application, Container, Graphics, Rectangle } from "../vendor/pixi.js";
 import { createPictures } from "./assets.js";
-import { THEME, button, cardFace, clickable, countPlate, deck, pairBadge, stack, text, token } from "./components.js";
+import { AWARD, THEME, awardRow, button, cardFace, clickable, countPlate, deck, pairBadge, stack, text, token } from "./components.js";
 import { entryText } from "./log.js";
-import { details, exact, findCard, missing, pairMark, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
+import { awardNeeds, awardSlots, details, exact, findCard, missing, pairMark, parseZone, pieces, sameZone, toggle, verb } from "./model.js";
 import { OPPONENT, opponent, ownArea, playerCard, written } from "./seats.js";
 
 const FLIGHT_MS = 550;
@@ -17,6 +17,8 @@ const MAX_GHOSTS = 6;
 const MAX_EXTRA = 4;
 /** The room beside a shared stack for its number and mark. */
 const BESIDE = 44;
+/** Room left at the sides of the opponents for the buttons in the corners. */
+const CORNER = 108;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const clamp = (value, from, to) => Math.min(to, Math.max(from, value));
@@ -111,10 +113,13 @@ export async function createScene(host, { game, openList }) {
       ? Array.from({ length: count - 1 }, (_, i) => table.players[(me.seat + 1 + i) % count])
       : table.players;
     const shared = table.banks.flatMap((bank) => bank.tokens.map((t) => ({ ...t, bank })));
-    // Without a market the other shared cards take the middle.
-    const rows = table.rows.length ? table.rows : table.sides.map((s) => ({ name: s.name, deck: null, cards: s.cards }));
-    const sides = table.rows.length ? table.sides : [];
+    // Awards have a list of their own; without a market the other shared cards take the middle.
+    const awards = table.sides.filter((s) => s.award);
+    const shown = table.sides.filter((s) => !s.award);
+    const rows = table.rows.length ? table.rows : shown.map((s) => ({ name: s.name, deck: null, cards: s.cards }));
+    const sides = table.rows.length ? shown : [];
     const sideCards = sides.flatMap((s) => s.cards);
+    const slots = awards.flatMap((side) => awardSlots(table, side).map((slot) => ({ ...slot, side })));
     const columns = Math.max(1, ...rows.map((r) => r.cards.length + (r.deck ? 1 : 0)));
     const extra = table.options
       .map((option, index) => ({ option, index }))
@@ -146,6 +151,18 @@ export async function createScene(host, { game, openList }) {
           x += w + gapX;
         }
       });
+
+    /** One place of the award list at x,y, with the viewing seat's progress. */
+    const awardAt = ({ id, card, side }, x, y, scale) => {
+      const needs = card ? awardNeeds(table, card) : [];
+      const node = awardRow(ui, card, needs);
+      node.scale.set(scale);
+      if (card?.moves.length) clickable(node, () => onCard(card));
+      const meta = card
+        ? { kind: "card", zone: side.name, id, label: card.label, needs, playable: card.moves.length > 0, glow: card.glow }
+        : { kind: "slot", zone: side.name, id };
+      add(node, x, y, { ...meta, w: AWARD.width, h: AWARD.height });
+    };
 
     /** One shared stack with its number and "take two" mark beside; 0,0 is the bottom disc. */
     const bankStack = (entry, x, y, d) => {
@@ -250,11 +267,11 @@ export async function createScene(host, { game, openList }) {
 
       // Opponents on an arc: the outer ones a little lower.
       const n = others.length;
-      const space = W - 2 * 96;
+      const space = W - 2 * CORNER;
       const s = Math.min(1.05, (space - (n - 1) * 20) / Math.max(1, n * OPPONENT.width));
       const w = OPPONENT.width * s;
       others.forEach((player, i) => {
-        const x = n === 1 ? (W - w) / 2 : n === 2 ? W * (i ? 0.73 : 0.27) - w / 2 : 96 + (i * (space - w)) / (n - 1);
+        const x = n === 1 ? (W - w) / 2 : n === 2 ? W * (i ? 0.73 : 0.27) - w / 2 : CORNER + (i * (space - w)) / (n - 1);
         const off = n > 2 ? Math.abs(i - (n - 1) / 2) / ((n - 1) / 2) : 0;
         opponentAt(player, x, 6 + off * 10, s);
       });
@@ -273,17 +290,26 @@ export async function createScene(host, { game, openList }) {
       const cell = d + 6 + BESIDE;
       const bankW = shared.length ? bankColumns * cell + (bankColumns - 1) * 24 : 0;
       const sideColumns = sideCards.length ? Math.ceil(sideCards.length / rowCount) : 0;
+      const awardW = slots.length ? AWARD.width : 0;
       const widthOf = (cw) =>
-        columns * (cw + gapX) - gapX + (sideColumns ? sideColumns * (cw + gapX) - gapX : 0) + bankW;
-      const gaps = (sideColumns ? 1 : 0) + (bankW ? 1 : 0);
+        awardW + columns * (cw + gapX) - gapX + (sideColumns ? sideColumns * (cw + gapX) - gapX : 0) + bankW;
+      const gaps = (awardW ? 1 : 0) + (sideColumns ? 1 : 0) + (bankW ? 1 : 0);
       if (widthOf(cardW) + gaps * 32 > W - 32) {
         const cards = columns + sideColumns;
-        cardW = Math.floor((W - 32 - gaps * 32 - bankW - gapX * (cards - gaps)) / cards);
+        cardW = Math.floor((W - 32 - gaps * 32 - bankW - awardW - gapX * (cards - (sideColumns ? 2 : 1))) / cards);
         cardH = Math.round(cardW * 1.4);
       }
       const between = gaps ? clamp((W - widthOf(cardW)) / (gaps + 2), 32, 64) : 0;
       const total = widthOf(cardW) + gaps * between;
       let x = (W - total) / 2;
+
+      if (awardW) {
+        const step = Math.min(AWARD.height + 14, (ownTop - 8 - top) / slots.length);
+        const scale = Math.min(1, step / (AWARD.height + 6));
+        awards.forEach((side) => zoneBox(side.name, x, top, awardW, slots.length * step));
+        slots.forEach((slot, i) => awardAt(slot, x, top + i * step, scale));
+        x += awardW + between;
+      }
 
       if (sideColumns) {
         sides.forEach((side) => zoneBox(side.name, x, top, sideColumns * (cardW + gapX), rowCount * (cardH + gapY)));
@@ -318,14 +344,10 @@ export async function createScene(host, { game, openList }) {
     } else {
       // Room for the menu button in the corner.
       let y = 48 / view.scale;
-      const perRow = 2;
-      const s = Math.min(1, (W - 24) / perRow / OPPONENT.width);
-      others.forEach((player, i) => {
-        const alone = i === others.length - 1 && i % perRow === 0;
-        const x = alone ? (W - OPPONENT.width * s) / 2 : 8 + (i % perRow) * (W / perRow);
-        opponentAt(player, x, y + Math.floor(i / perRow) * (OPPONENT.height * s + 14), s);
-      });
-      y += Math.ceil(others.length / perRow) * (OPPONENT.height * s + 14) + 8;
+      // One opponent per row: two side by side would be too small to read.
+      const s = Math.min(1.25, (W - 24) / OPPONENT.width);
+      others.forEach((player, i) => opponentAt(player, (W - OPPONENT.width * s) / 2, y + i * (OPPONENT.height * s + 14), s));
+      y += others.length * (OPPONENT.height * s + 14) + 8;
 
       const gap = 8;
       const cardW = Math.min(132, Math.floor((W - 24 - (columns - 1) * gap) / columns));
@@ -333,6 +355,13 @@ export async function createScene(host, { game, openList }) {
       rowsAt((W - columns * (cardW + gap) + gap) / 2, y, cardW, cardH, gap, 10);
       y += rows.length * (cardH + 10) + 6;
 
+      if (slots.length) {
+        const x0 = (W - 2 * AWARD.width - 24) / 2;
+        const step = AWARD.height + 12;
+        awards.forEach((side) => zoneBox(side.name, x0, y, 2 * AWARD.width + 24, Math.ceil(slots.length / 2) * step));
+        slots.forEach((slot, i) => awardAt(slot, x0 + (i % 2) * (AWARD.width + 24), y + Math.floor(i / 2) * step, 1));
+        y += Math.ceil(slots.length / 2) * step + 6;
+      }
       if (sideCards.length) {
         const per = Math.max(1, Math.floor((W - 16) / (cardW + gap)));
         const inRow = Math.min(per, sideCards.length);

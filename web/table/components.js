@@ -100,6 +100,55 @@ function mark(ui, id, size) {
 }
 
 /**
+ * A card of the colour of `id` as a small marker with its symbol, centred on 0,0. One that is
+ * still asked for (`filled` false) is only an outline with a faint symbol.
+ */
+export function cardMarker(ui, id, width, height, { filled = true, edge = THEME.ink } = {}) {
+  const node = new Container();
+  const color = colorOf(ui, id);
+  const box = new Graphics().roundRect(-width / 2, -height / 2, width, height, 3);
+  if (filled) box.fill(color).stroke({ color: edge, width: 1, alpha: 0.6 });
+  else box.fill({ color, alpha: 0.28 }).stroke({ color: THEME.quiet, width: 1.5, alpha: 0.85 });
+  const symbol = mark(ui, id, Math.min(width, height) * 0.76);
+  if (!filled) symbol.alpha = 0.45;
+  node.addChild(box, symbol);
+  return node;
+}
+
+/**
+ * A score with its goal, centred on 0,0. On a light plate when the goal is within one move.
+ * `boxWidth` and `boxHeight` hold the plate whether it is drawn or not.
+ */
+export function scoreMark(ui, score, { goal, near = false, size, color = THEME.cream }) {
+  const node = new Container();
+  const big = text(ui, score, { size, color: near ? THEME.ink : color, anchor: [0, 0.5], font: THEME.digits });
+  const small =
+    goal === undefined
+      ? null
+      : text(ui, `z ${goal}`, { size: Math.max(15, size * 0.4), color: near ? THEME.ink : THEME.quiet, anchor: [0, 0.5], font: THEME.digits });
+  const width = big.width + (small ? size * 0.14 + small.width : 0);
+  node.boxWidth = width + size * 0.4;
+  node.boxHeight = size * 1.15;
+  if (near) node.addChild(new Graphics().roundRect(-node.boxWidth / 2, -node.boxHeight / 2, node.boxWidth, node.boxHeight, size * 0.2).fill(THEME.cream));
+  big.position.set(-width / 2, 0);
+  node.addChild(big);
+  if (small) {
+    small.position.set(width / 2 - small.width, size * 0.16);
+    node.addChild(small);
+  }
+  return node;
+}
+
+/** A short warning on a light pill; 0,0 is the middle of its left end. */
+export function notice(ui, words) {
+  const node = new Container();
+  const label = text(ui, words, { size: 14, color: THEME.ink, anchor: [0, 0.5], font: THEME.digits });
+  label.position.set(10, 0);
+  node.addChild(new Graphics().roundRect(0, -11, label.width + 20, 22, 11).fill(THEME.card), label);
+  return node;
+}
+
+/**
  * A physical stack of `count` tokens; 0,0 is the centre of the bottom disc. It is a pile of
  * solid discs: each one sticks out by `step` below the next and has one bright edge, so that
  * they can be counted by eye. Only a disc with nothing on it shows the token's face. An
@@ -174,6 +223,58 @@ export function awardSlot(ui, taken, size) {
   return node;
 }
 
+/** The size of one award in the list of awards. */
+export const AWARD = { width: 300, height: 92 };
+
+/**
+ * An award and how far the viewing seat is with it: a round badge with its points, its name
+ * and one card-shaped piece for every card asked for, filled when owned, grouped by colour.
+ * `card` null is the empty place of a taken award. 0,0 is the top left.
+ */
+export function awardRow(ui, card, needs = []) {
+  const node = new Container();
+  const middle = AWARD.height / 2;
+  if (!card) {
+    const empty = awardSlot(ui, false, 68);
+    empty.position.set(36, middle);
+    node.addChild(empty);
+    return node;
+  }
+  if (card.glow) node.addChild(canFrame(AWARD.width, AWARD.height, 40));
+  const crown = new Graphics().path(new GraphicsPath(SHAPES.crown)).fill(THEME.cream);
+  crown.pivot.set(12, 12);
+  crown.position.set(36, middle - 15);
+  node.addChild(new Graphics().circle(36, middle, 34).fill(THEME.zoneActive), crown);
+  if (card.points) {
+    const points = text(ui, card.points, { size: 28, anchor: [0.5, 0.5], font: THEME.digits });
+    points.position.set(36, middle + 11);
+    node.addChild(points);
+  }
+  const room = AWARD.width - 84;
+  if (card.title !== undefined) {
+    const title = text(ui, card.title, { size: 17, color: THEME.cream, anchor: [0, 0.5] });
+    title.scale.set(Math.min(1, room / Math.max(1, title.width)));
+    title.position.set(82, middle - 22);
+    node.addChild(title);
+  }
+  const pieces = new Container();
+  let x = 0;
+  for (const { id, need, have } of needs) {
+    // No game asks for this many; the limit only keeps unexpected data from stalling the page.
+    for (let i = 0; i < Math.min(need, 20); i++) {
+      const piece = cardMarker(ui, id, 21, 29, { filled: i < have, edge: THEME.cream });
+      piece.position.set(x + 10.5, 0);
+      pieces.addChild(piece);
+      x += 24;
+    }
+    x += 9;
+  }
+  pieces.scale.set(Math.min(1, room / Math.max(1, x - 12)));
+  pieces.position.set(82, middle + 14);
+  node.addChild(pieces);
+  return node;
+}
+
 /** Cropped copies of pictures, one per picture and shape of window. */
 const crops = new WeakMap();
 
@@ -243,13 +344,16 @@ function costs(ui, card, width, height, top) {
       node.addChild(new Graphics().circle(x, markerY, Math.max(1, size * 0.09)).fill({ color: THEME.ink, alpha: 0.2 }));
       return;
     }
-    const shape = new Graphics();
-    if (square) shape.roundRect(x - size * 0.42, markerY - size * 0.55, size * 0.84, size * 1.1, 3);
-    else shape.circle(x, markerY, size / 2);
-    node.addChild(shape.fill(colorOf(ui, id)).stroke({ color: THEME.ink, width: 1, alpha: 0.6 }));
-    const symbol = mark(ui, id, size * 0.64);
-    symbol.position.set(x, markerY);
-    node.addChild(symbol);
+    if (square) {
+      const card = cardMarker(ui, id, size * 0.84, size * 1.1);
+      card.position.set(x, markerY);
+      node.addChild(card);
+    } else {
+      node.addChild(new Graphics().circle(x, markerY, size / 2).fill(colorOf(ui, id)).stroke({ color: THEME.ink, width: 1, alpha: 0.6 }));
+      const symbol = mark(ui, id, size * 0.64);
+      symbol.position.set(x, markerY);
+      node.addChild(symbol);
+    }
     const missing = card.missing?.[id] > 0;
     const amount = text(ui, n, { size: digits, color: missing ? THEME.cream : THEME.ink, anchor: [0.5, 0.5], font: THEME.digits });
     amount.position.set(x, numberY);
@@ -294,8 +398,21 @@ export function cardFace(ui, card, width, height) {
   }
   node.addChild(new Graphics().roundRect(0, 0, width, height, radius).fill(THEME.card));
 
-  const titled = card.title !== undefined && width >= SMALL;
-  const band = height * (width < SMALL ? 0.4 : 0.17);
+  // A small card is its colour and its points; the rest is in the enlarged view.
+  if (width < SMALL) {
+    const band = height * 0.42;
+    node.addChild(header(ui, { ...card, points: undefined }, width, band, radius));
+    if (card.points) {
+      const points = text(ui, card.points, { size: height * 0.36, color: THEME.ink, anchor: [0.5, 0.5], font: THEME.digits });
+      points.position.set(width / 2, band + (height - band) / 2);
+      node.addChild(points);
+    }
+    if (card.dim) node.addChild(new Graphics().roundRect(0, 0, width, height, radius).fill({ color: THEME.table, alpha: 0.6 }));
+    return node;
+  }
+
+  const titled = card.title !== undefined;
+  const band = height * 0.17;
   const costTop = card.cost.length ? height * 0.69 : height * 0.95;
   const artTop = band + height * 0.04;
   const artWidth = width * 0.86;
@@ -413,7 +530,8 @@ export function pile(ui, id, { count, width, height, step = height * 0.12, most 
     );
   }
   const color = onColor(colorOf(ui, id), THEME.cream, THEME.ink);
-  const number = text(ui, count, { size: width * 0.55, color, anchor: [0.5, 0.5], font: THEME.digits });
+  // On a narrow pile the number takes more of the width, so that it stays readable.
+  const number = text(ui, count, { size: Math.max(width * 0.55, Math.min(18, width * 0.65)), color, anchor: [0.5, 0.5], font: THEME.digits });
   number.position.set(width / 2, height / 2);
   node.addChild(number);
   return node;

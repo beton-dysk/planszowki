@@ -255,7 +255,7 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
       if (style.level) into.rows.sort((a, b) => b.level - a.level);
     } else if (zone.type === "piles" && (isObject(value) || Array.isArray(value))) {
       into.piles.push(pileList(value, named));
-    } else if (zone.type === "value") into.values.push({ key: zone.key, title: zone.title, value });
+    } else if (zone.type === "value") into.values.push({ key: zone.key, title: zone.title, value, goal: zone.goal });
     else return false;
     return true;
   };
@@ -293,6 +293,8 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
         me,
         bot: Boolean(bots[index]),
         score: into.values[0]?.value,
+        goal: into.values[0]?.goal,
+        atLimit: into.banks.some((bank) => bank.limit && bank.tokens.reduce((sum, t) => sum + t.n, 0) >= bank.limit),
         values: into.values.slice(1),
         banks: into.banks,
         counts: into.piles,
@@ -305,6 +307,8 @@ export function buildTable(presentation, view, { seat, bots = [], options = [] }
   }
 
   for (const [key, value] of Object.entries(view)) if (!used.has(key)) rest[key] = value;
+  markAwards(table, styles);
+  for (const player of table.players) player.near = reachesGoal(table, styles, player);
   markMissing(table, seat);
   dimUnaffordable(table);
   return {
@@ -351,6 +355,79 @@ export function awardPlaces(table, list) {
 }
 
 /**
+ * A shared list of awards: cards with a name and requirements but no accent, of a kind that
+ * players collect. The requirements are met by the bought cards.
+ */
+function markAwards(table, styles) {
+  if (!table.players.some((p) => p.bought)) return;
+  for (const side of table.sides) {
+    const { title, cost, accent } = styles[side.style];
+    side.award = Boolean(title && cost && !accent) && table.players.some((p) => p.awards.some((l) => l.style === side.style));
+  }
+}
+
+/**
+ * The places of an award list: every such award of the game, in the order of the ids, so that
+ * none moves. `card` is null once a player has taken it.
+ */
+export function awardSlots(table, side) {
+  const taken = table.players.flatMap((p) => p.awards).filter((l) => l.style === side.style);
+  const slots = [
+    ...side.cards.map((card) => ({ id: card.id, card })),
+    ...taken.flatMap((l) => l.cards).map(({ id }) => ({ id, card: null })),
+  ];
+  return slots.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true }));
+}
+
+/** How far the viewing seat is with each requirement of an award, never as one sum. */
+export function awardNeeds(table, card) {
+  const { discounts } = holdingsOf(table.players[table.seat]);
+  return card.cost.map(([id, need]) => ({ id, need, have: Math.min(need, own(discounts, id) ?? 0) }));
+}
+
+/** What `player` owns that pays for things: bought cards per accent and tokens per symbol. */
+function holdingsOf(player) {
+  const discounts = {};
+  for (const card of player?.bought?.cards ?? []) {
+    if (card.accent !== undefined) discounts[card.accent] = (own(discounts, card.accent) ?? 0) + 1;
+  }
+  const tokens = {};
+  for (const { id, n } of (player?.banks ?? []).flatMap((bank) => bank.tokens)) tokens[id] = (own(tokens, id) ?? 0) + n;
+  return { discounts, tokens };
+}
+
+const wildOf = (table) => Object.keys(table.symbols).filter((id) => table.symbols[id].wild);
+const pointsOf = (card) => (Number.isFinite(card.points) ? card.points : 0);
+
+/**
+ * Whether `player` can reach the score goal with their next move, as far as the viewing seat
+ * can tell: with an award that already waits for them, or with a card they can pay for now,
+ * together with an award that card completes. Hidden cards are not counted.
+ */
+function reachesGoal(table, styles, player) {
+  const { score, goal } = player;
+  if (!goal || !Number.isFinite(score)) return false;
+  if (score >= goal) return true;
+  const { discounts, tokens } = holdingsOf(player);
+  const awards = table.sides.filter((side) => side.award).flatMap((side) => side.cards);
+  const award = (counts) =>
+    Math.max(0, ...awards.filter((a) => a.cost.every(([id, n]) => (own(counts, id) ?? 0) >= n)).map(pointsOf));
+  let best = award(discounts);
+  const offered = [
+    ...table.rows.flatMap((row) => row.cards),
+    ...table.sides.filter((side) => !side.award).flatMap((side) => side.cards),
+    ...player.hands.flatMap((hand) => hand.cards),
+  ];
+  for (const card of player.bought ? offered : []) {
+    if (card.hidden || card.title !== undefined || !styles[card.style].cost) continue;
+    if (Object.keys(shortfall(card.cost, { discounts, tokens, wild: wildOf(table) })).length) continue;
+    const after = card.accent === undefined ? discounts : { ...discounts, [card.accent]: (own(discounts, card.accent) ?? 0) + 1 };
+    best = Math.max(best, pointsOf(card) + award(after));
+  }
+  return score + best >= goal;
+}
+
+/**
  * The "take two" mark of a shared stack: null below the threshold, "now" when a move of the
  * viewing seat takes two of them, otherwise "reached". Wild tokens are never taken in pairs.
  */
@@ -367,13 +444,8 @@ export function pairMark(table, bank, { id, n }) {
 function markMissing(table, seat) {
   const player = table.players[seat];
   if (!player || (!player.bought && !player.banks.length)) return;
-  const discounts = {};
-  for (const card of player.bought?.cards ?? []) {
-    if (card.accent !== undefined) discounts[card.accent] = (own(discounts, card.accent) ?? 0) + 1;
-  }
-  const tokens = {};
-  for (const { id, n } of player.banks.flatMap((bank) => bank.tokens)) tokens[id] = (own(tokens, id) ?? 0) + n;
-  const wild = Object.keys(table.symbols).filter((id) => table.symbols[id].wild);
+  const { discounts, tokens } = holdingsOf(player);
+  const wild = wildOf(table);
   const mark = (card) => {
     if (card.hidden || !card.cost.length) return;
     card.missing = card.title === undefined ? shortfall(card.cost, { discounts, tokens, wild }) : shortfall(card.cost, { discounts });

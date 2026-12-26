@@ -4,7 +4,7 @@
 // onCard(card), onPlayer(seat), winners }. Every piece is registered, so that clicks, flights and tests
 // can find it by zone and id.
 import { Container, Graphics } from "../vendor/pixi.js";
-import { THEME, awardSlot, cardFace, clickable, countPlate, dashed, pile, pileRise, stack, text } from "./components.js";
+import { THEME, awardSlot, cardFace, clickable, countPlate, dashed, notice, pile, pileRise, scoreMark, stack, text } from "./components.js";
 import { awardPlaces, resourceColumns } from "./model.js";
 
 export const playerName = (player) => `Gracz ${player.seat + 1}`;
@@ -22,12 +22,6 @@ function order(ui, player, radius) {
   );
   node.addChild(text(ui, player.seat + 1, { size: radius * 1.1, color: active ? THEME.ink : THEME.cream, anchor: [0.5, 0.52] }));
   return node;
-}
-
-/** The colours whose bought cards are counted, plus any other accent this player holds. */
-function accents(ui, player) {
-  const held = (player.bought?.cards ?? []).map((c) => c.accent);
-  return [...ui.model.accents, ...held.filter((a) => a !== undefined && !ui.model.accents.includes(a))];
 }
 
 const countOf = (player, accent) => player.bought.cards.filter((c) => c.accent === accent).length;
@@ -73,12 +67,36 @@ export const written = (piles, values) => [
   ...values.map((v) => `${v.title}: ${typeof v.value === "object" ? JSON.stringify(v.value) : v.value}`),
 ];
 
-/** The size of an opponent's panel. */
-export const OPPONENT = { width: 414, height: 136 };
+/** The points out of the goal: centred on x,y, or from x on with `left`. `most` is the widest. */
+function score(ui, parent, player, x, y, { size, most = Infinity, left = false }) {
+  const color = ui.winners.includes(player.seat) ? "#ffffff" : THEME.cream;
+  const node = scoreMark(ui, player.score, { goal: player.goal, near: player.near, size, color });
+  const { boxWidth: w, boxHeight: h } = node;
+  node.scale.set(Math.min(1, most / w));
+  place(ui, parent, node, left ? x + w / 2 : x, y, {
+    kind: "score",
+    zone: `player:${player.seat}`,
+    count: player.score,
+    near: player.near,
+    ox: -w / 2,
+    oy: -h / 2,
+    w,
+    h,
+  });
+  return w;
+}
+
+/** The size of an opponent's area. */
+export const OPPONENT = { width: 504, height: 122 };
+
+/** The columns and reserved cards of an opponent: the own ones, smaller. */
+const SMALL_COLUMN = { pileW: 28, pileH: 44, step: 6, most: 28, disc: 30, tokenStep: 5, inner: 3, gap: 9, base: 112, digit: 20 };
+const SMALL_HAND = { cardW: 34, cardH: 48, space: 4 };
 
 /**
- * An opponent, laid out like the own area but smaller: name, awards, reserve and points on
- * top, the fanned piles of bought cards and the token stacks below.
+ * An opponent, with the columns and notation of the own area: on top the turn order number,
+ * name, points, taken awards and a warning at the token limit; below the piles of bought
+ * cards with the token stacks, and the reserved cards as far as the seat view shows them.
  */
 export function opponent(ui, player) {
   const node = new Container();
@@ -94,87 +112,59 @@ export function opponent(ui, player) {
   });
 
   const top = new Container();
-  place(ui, top, order(ui, player, 15), 15, 20);
-  const name = text(ui, `${playerName(player)}${player.bot ? " (bot)" : ""}`, { size: 19, anchor: [0, 0.5] });
-  place(ui, top, name, 38, 20);
-  let x = 38 + name.width + 14;
-  zone(ui, top, `patrons:${s}`, x, 2, 26, 36);
-  for (const card of player.awards.flatMap((a) => a.cards)) {
-    playerCard(ui, top, { ...card, points: undefined, cost: [], title: undefined }, x, 2, 26, 36);
-    x += 30;
-  }
-  for (const hand of player.hands) {
-    zone(ui, top, hand.name, x, 2, 28, 39);
-    for (const card of hand.cards) {
-      playerCard(ui, top, { ...card, cost: [], points: undefined, title: undefined }, x, 1, 28, 39);
-      x += 32;
+  place(ui, top, order(ui, player, 14), 14, 18);
+  const name = text(ui, `${playerName(player)}${player.bot ? " (bot)" : ""}`, { size: 18, anchor: [0, 0.5] });
+  place(ui, top, name, 34, 18);
+  let x = 34 + name.width + 10;
+  if (player.score !== undefined) x += score(ui, top, player, x, 18, { size: 30, left: true }) + 10;
+  for (const list of player.awards) {
+    zone(ui, top, list.name, x, 6, 24, 24);
+    for (const card of list.cards) {
+      place(ui, top, awardSlot(ui, true, 24), x + 12, 18, {
+        kind: "card",
+        zone: list.name,
+        id: card.id,
+        label: card.label,
+        playable: false,
+        ox: -12,
+        oy: -12,
+        w: 24,
+        h: 24,
+      });
+      x += 27;
     }
   }
-  if (player.score !== undefined) {
-    const score = text(ui, player.score, {
-      size: 38,
-      color: ui.winners.includes(s) ? "#ffffff" : THEME.cream,
-      anchor: [0, 0.5],
-      stroke: true,
-    });
-    x += 10;
-    place(ui, top, score, x, 20, { kind: "score", zone: `player:${s}`, count: player.score, oy: -20, w: 40, h: 40 });
-    x += score.width;
+  if (player.atLimit) {
+    const warning = notice(ui, "limit żetonów");
+    place(ui, top, warning, x + 4, 18, { kind: "limit", zone: `player:${s}`, id: s, oy: -11, w: warning.width, h: 22 });
+    x += 4 + warning.width;
   }
-  place(ui, node, top, Math.max(0, (OPPONENT.width - x) / 2), 0);
+  // The header stops short of the right end, where the button of the page's moves may lie.
+  top.scale.set(Math.min(1, (OPPONENT.width - 16) / Math.max(1, x)));
+  place(ui, node, top, 0, 0);
 
   const below = new Container();
-  const floor = OPPONENT.height;
-  x = 0;
-  if (player.bought) {
-    const colours = accents(ui, player);
-    zone(ui, below, player.bought.name, 0, floor - 86, colours.length * 38, 86);
-    for (const accent of colours) {
-      const count = countOf(player, accent);
-      const rise = pileRise(count, 8, 40);
-      place(ui, below, pile(ui, accent, { count, width: 34, height: 46, step: 8, most: 40 }), x, floor - 46, {
-        kind: "pile",
-        zone: player.bought.name,
-        id: accent,
-        count,
-        oy: -rise,
-        w: 34,
-        h: 46 + rise,
-      });
-      x += 38;
-    }
-    x += 14;
+  const { base } = SMALL_COLUMN;
+  x = columns(ui, below, player, SMALL_COLUMN) + 14;
+  for (const hand of player.hands) {
+    const width = handWidth(hand, SMALL_HAND);
+    handArea(ui, below, hand, x, { ...SMALL_HAND, width, y: base - SMALL_HAND.cardH, bare: true });
+    x += width + 10;
   }
-  for (const bank of player.banks) {
-    const held = bank.tokens.filter((t) => t.n);
-    zone(ui, below, bank.name, x, floor - 80, Math.max(1, held.length) * 39, 78);
-    for (const { id, n } of held) {
-      place(ui, below, stack(ui, id, { count: n, size: 36, step: 7 }), x + 18, floor - 20, {
-        kind: "stack",
-        zone: bank.name,
-        id,
-        count: n,
-        ox: -18,
-        oy: -18,
-        w: 36,
-        h: 36,
-      });
-      x += 39;
-    }
-  }
+  x -= player.hands.length ? 10 : 14;
   const counts = written(player.counts, player.values);
   if (counts.length) {
     const words = text(ui, counts.join("  "), { size: 16, color: THEME.quiet });
-    place(ui, below, words, x + 6, floor - 30);
-    x += 6 + words.width;
+    place(ui, below, words, x + 8, base - 30);
+    x += 8 + words.width;
   }
   below.scale.set(Math.min(1, OPPONENT.width / Math.max(1, x)));
-  place(ui, node, below, Math.max(0, (OPPONENT.width - x) / 2), OPPONENT.height * (1 - below.scale.y));
+  place(ui, node, below, Math.max(0, (OPPONENT.width - x * below.scale.x) / 2), base * (1 - below.scale.y));
   return node;
 }
 
 /** Sizes of a resource column; the pile and the token stack stand on the line `base`. */
-export const COLUMN = { pileW: 56, pileH: 84, step: 11, most: 52, disc: 56, inner: 8, gap: 22, base: 142, digit: 24 };
+export const COLUMN = { pileW: 56, pileH: 84, step: 11, most: 52, disc: 56, tokenStep: 9, inner: 8, gap: 22, base: 142, digit: 24 };
 
 /**
  * One column per resource, each with the pile of bought cards and the token stack side by
@@ -182,7 +172,7 @@ export const COLUMN = { pileW: 56, pileH: 84, step: 11, most: 52, disc: 56, inne
  * place never changes. Returns the width used.
  */
 export function columns(ui, parent, player, sizes = COLUMN) {
-  const { pileW, pileH, step, most, disc, inner, gap, base, digit } = sizes;
+  const { pileW, pileH, step, most, disc, tokenStep, inner, gap, base, digit } = sizes;
   let x = 0;
   for (const { id, pile: coloured } of resourceColumns(ui.model)) {
     const bought = coloured && player.bought;
@@ -205,7 +195,7 @@ export function columns(ui, parent, player, sizes = COLUMN) {
     for (const bank of banks) {
       const { n, moves } = bank.tokens.find((t) => t.id === id) ?? { n: 0, moves: [] };
       const lifted = ui.lifted(bank.name, id);
-      const pieces = stack(ui, id, { count: n, size: disc, step: 9, lifted });
+      const pieces = stack(ui, id, { count: n, size: disc, step: tokenStep, lifted });
       if (moves.length) clickable(pieces, () => ui.onToken(bank, id));
       place(ui, parent, pieces, x + disc / 2, base - disc / 2, {
         kind: "stack",
@@ -287,24 +277,29 @@ function holdings(ui, player) {
 /** The places a hand keeps even when it is empty. */
 const handPlaces = (hand) => hand.limit ?? Math.max(1, Math.min(3, hand.cards.length));
 /** The width a hand always has, so that its size does not move the other pieces. */
-const handWidth = (hand, cardW) => (hand.limit ?? 3) * (cardW + 10) - 10;
+const handWidth = (hand, { cardW, space = 10 }) => (hand.limit ?? 3) * (cardW + space) - space;
 
-/** A reserve or hand in `width` units: full card faces, then the empty places. */
-function handArea(ui, parent, hand, x, { width, cardW, cardH }) {
-  zone(ui, parent, hand.name, x, 0, width, cardH);
-  const places = Math.max(hand.cards.length, handPlaces(hand));
+/**
+ * A reserve or hand in `width` units: the card faces, then the empty places. A `bare` one, of
+ * an opponent, has only its name above the cards.
+ */
+function handArea(ui, parent, hand, x, { width, cardW, cardH, y = 0, space = 10, bare = false }) {
+  zone(ui, parent, hand.name, x, y, width, cardH);
+  const places = bare ? hand.cards.length : Math.max(hand.cards.length, handPlaces(hand));
   // More cards than fit lie over one another.
-  const step = places > 1 ? Math.min(cardW + 10, (width - cardW) / (places - 1)) : 0;
-  for (let i = hand.cards.length; i < places; i++) {
+  const step = places > 1 ? Math.min(cardW + space, (width - cardW) / (places - 1)) : 0;
+  const name = (size, options) => text(ui, hand.title.toLowerCase(), { size, color: THEME.quiet, font: THEME.digits, ...options });
+  if (bare && hand.title) place(ui, parent, name(14, { anchor: [0, 1] }), x, y - 4);
+  for (let i = hand.cards.length; !bare && i < places; i++) {
     const empty = new Container({ children: [dashed(cardW, cardH, cardW * 0.067)] });
     if (i === hand.cards.length && hand.title) {
-      const words = text(ui, hand.title.toLowerCase(), { size: 16, color: THEME.quiet, anchor: [0.5, 0.5], font: THEME.digits, wrap: cardW - 8, align: "center" });
+      const words = name(16, { anchor: [0.5, 0.5], wrap: cardW - 8, align: "center" });
       words.position.set(cardW / 2, cardH / 2);
       empty.addChild(words);
     }
-    place(ui, parent, empty, x + i * step, 0);
+    place(ui, parent, empty, x + i * step, y);
   }
-  hand.cards.forEach((card, i) => playerCard(ui, parent, card, x + i * step, 0, cardW, cardH));
+  hand.cards.forEach((card, i) => playerCard(ui, parent, card, x + i * step, y, cardW, cardH));
 }
 
 /**
@@ -321,10 +316,7 @@ export function ownArea(ui, player, { width, narrow }) {
   const identity = new Container();
   place(ui, identity, order(ui, player, 17), 20, 22);
   place(ui, identity, text(ui, "Ty", { size: 28, anchor: [0, 0.5] }), 46, 22);
-  if (player.score !== undefined) {
-    const score = text(ui, player.score, { size: 70, anchor: [0.5, 0.5], stroke: true });
-    place(ui, identity, score, 62, 78, { kind: "score", zone: `player:${s}`, count: player.score, ox: -40, oy: -36, w: 80, h: 72 });
-  }
+  if (player.score !== undefined) score(ui, identity, player, 62, 78, { size: player.goal === undefined ? 70 : 60, most: 128 });
   const turn = ui.toMove === s ? "Twój ruch" : ui.toMove === null ? "Koniec" : "Czekasz";
   place(ui, identity, text(ui, turn, { size: 19, color: ui.toMove === s ? THEME.cream : THEME.quiet, anchor: [0.5, 0.5] }), 62, 128);
   const identityWidth = 130;
@@ -336,7 +328,7 @@ export function ownArea(ui, player, { width, narrow }) {
   const sideWidth = player.awards.length || player.banks.some((b) => b.limit) ? HOLDINGS : 0;
 
   const hands = new Container();
-  const fixed = player.hands.map((hand) => handWidth(hand, cardW));
+  const fixed = player.hands.map((hand) => handWidth(hand, { cardW }));
   const nominal = fixed.reduce((sum, w) => sum + w + 20, -20);
   const gap = 28;
   const margin = 24;
