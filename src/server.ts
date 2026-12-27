@@ -8,6 +8,7 @@ import { DesignApi, MAX_DESIGN_BODY_BYTES } from "./design-api.js";
 import { GenerateApi } from "./generate-api.js";
 import { checkPresentation } from "./present/schema.js";
 import { TableError, Tables } from "./tables.js";
+import { WorkshopApi } from "./workshop/api.js";
 
 // Resolved from the compiled file (dist/src/server.js).
 const DEFAULT_WEB_DIR = fileURLToPath(new URL("../../web", import.meta.url));
@@ -164,6 +165,7 @@ export function createApp(
   designs = new DesignApi(),
   generator = new GenerateApi(designs),
   cardGames = new CardGames(designs.dataDir),
+  workshop = new WorkshopApi(designs),
 ): Server {
   // By default the lobby also offers the published generated games.
   const lobby = tables ?? new Tables({}, generator.games);
@@ -180,6 +182,9 @@ export function createApp(
           if (reply) return sendJson(res, reply.status, reply.body);
         } else if (path === "/api/generated" || path.startsWith("/api/generated/")) {
           const reply = await generator.handle(path, req, () => readJson(req));
+          if (reply) return sendJson(res, reply.status, reply.body);
+        } else if (path === "/api/warsztat" || path.startsWith("/api/warsztat/")) {
+          const reply = await workshop.handle(path, req, () => readJson(req, MAX_DESIGN_BODY_BYTES));
           if (reply) return sendJson(res, reply.status, reply.body);
         } else if (path === "/api/stoly" && req.method === "GET") {
           return sendJson(res, 200, cardGames.list());

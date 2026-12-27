@@ -14,6 +14,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
+const escapeHtml = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
 export const PAGE_POLICY =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
   "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com";
@@ -36,7 +38,8 @@ export class CardGames {
   list(): CardGame[] {
     if (!existsSync(this.#builder) || !existsSync(this.#games)) return [];
     return readdirSync(this.#games)
-      .filter((id) => this.#folder(id) !== null)
+      // A game that did not pass is opened from the workshop, not offered to everybody.
+      .filter((id) => this.#folder(id) !== null && this.#result(id)?.passed !== false)
       .sort()
       .map((id) => {
         const card = readFileSync(join(this.#games, id, "karta.md"), "utf8");
@@ -56,7 +59,30 @@ export class CardGames {
       timeout: 10_000,
       maxBuffer: 4 * 1024 * 1024,
     });
-    return stdout;
+    return this.#notes(id, stdout);
+  }
+
+  #result(id: string): { passed?: boolean; problems?: string[]; hiddenRoles?: boolean } | null {
+    try {
+      return JSON.parse(readFileSync(join(this.#games, id, "wynik.json"), "utf8"));
+    } catch {
+      return null;
+    }
+  }
+
+  /** What a player has to know before trusting the table, above the game. */
+  #notes(id: string, html: string): string {
+    const result = this.#result(id);
+    const notes: string[] = [];
+    if (result?.passed === false) {
+      const list = (result.problems ?? []).slice(0, 8).map((p) => `<li>${escapeHtml(p)}</li>`).join("");
+      notes.push(`<b>Ta gra nie przeszła sprawdzenia.</b> Co jest źle:<ul style="list-style:disc;padding-left:20px">${list}</ul>`);
+    }
+    if (result?.hiddenRoles) notes.push("Boty nie rozmawiają i nie blefują. Z ludźmi ta gra może przebiegać inaczej.");
+    const banner = notes.length
+      ? `<div style="border:2px solid var(--zle);border-radius:12px;padding:10px 14px;margin-bottom:12px">${notes.join("<br>")}</div>`
+      : "";
+    return html.replace("<main>", () => `<main><p><a href="/warsztat.html">← Warsztat</a> · <a href="/">Wszystkie gry</a></p>${banner}`);
   }
 
   #folder(id: string): string | null {
