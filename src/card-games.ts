@@ -53,6 +53,8 @@ export class CardGames {
   async page(id: string): Promise<string | null> {
     const folder = this.#folder(id);
     if (folder === null || !existsSync(this.#builder)) return null;
+    const own = join(folder, "ekran.html");
+    if (existsSync(own)) return this.#screen(id, folder, own);
     // The builder only joins files into a page. It gets no environment, so no secrets.
     const { stdout } = await run(process.execPath, [this.#builder, folder], {
       env: {},
@@ -60,6 +62,26 @@ export class CardGames {
       maxBuffer: 4 * 1024 * 1024,
     });
     return this.#notes(id, stdout);
+  }
+
+  /**
+   * A game may bring its own screen: a page with a KOD comment for the code and an OPISY one
+   * for the texts of the card, filled the way the skill's builder fills its table. The
+   * texts are taken from that table, so the screen needs no card parser of its own.
+   */
+  async #screen(id: string, folder: string, template: string): Promise<string> {
+    const { stdout } = await run(process.execPath, [this.#builder, folder], { env: {}, timeout: 10_000, maxBuffer: 4 * 1024 * 1024 });
+    const texts = /,OP=(\{.*?\}),esc=/.exec(stdout)?.[1] ?? "{}";
+    const scripts = join(this.#builder, "..");
+    const strip = (file: string): string => readFileSync(file, "utf8").replace(/^import .*$/gm, "").replace(/^export /gm, "");
+    const game = readFileSync(join(folder, "gra.mjs"), "utf8")
+      .trim()
+      .replace(/;$/, "")
+      .replace(/^export default /m, `GRY[${JSON.stringify(id)}] = otworz(`);
+    const code = [strip(join(scripts, "wspolne.mjs")), strip(join(scripts, "miary.mjs")), "const GRY = {};", `${game});`]
+      .join("\n")
+      .replace(/<\/script/g, "<\\/script");
+    return readFileSync(template, "utf8").replace("/*KOD*/", () => code).replace("/*OPISY*/", () => texts);
   }
 
   #result(id: string): { passed?: boolean; problems?: string[]; hiddenRoles?: boolean } | null {

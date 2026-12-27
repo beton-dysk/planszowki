@@ -42,3 +42,22 @@ test("card games are listed and served in a sandbox, without the server's secret
     assert.equal((await fetch(base + path)).status, 404, path);
   }
 });
+
+test("a game with its own screen is served with the engine and the texts filled in", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "card-screen-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "skill", "scripts"), { recursive: true });
+  mkdirSync(join(dir, "gry", "noc"), { recursive: true });
+  const scripts = join(dir, "skill", "scripts");
+  writeFileSync(join(scripts, "stol.mjs"), 'process.stdout.write(`const $=1,OP={"noc":{"opis":"x"}},esc=2;`);');
+  writeFileSync(join(scripts, "wspolne.mjs"), "import x from 'y';\nexport const otworz = (m) => m;\n");
+  writeFileSync(join(scripts, "miary.mjs"), "export const zbierz = 1;\n");
+  writeFileSync(join(dir, "gry", "noc", "karta.md"), "# Noc\n");
+  writeFileSync(join(dir, "gry", "noc", "gra.mjs"), "export default () => ({});\n");
+  writeFileSync(join(dir, "gry", "noc", "ekran.html"), "<main><script>/*KOD*/;OP=/*OPISY*/</script>");
+  const html = (await new CardGames(dir).page("noc"))!;
+  assert.match(html, /const otworz = \(m\) => m;/);
+  assert.match(html, /GRY\["noc"\] = otworz\(\(\) => \(\{\}\)\);/);
+  assert.match(html, /OP=\{"noc":\{"opis":"x"\}\}/);
+  assert.doesNotMatch(html, /import x/);
+});
