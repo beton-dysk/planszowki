@@ -7,6 +7,8 @@ export const RELATIONS: Record<string, string> = {
   pelna_kooperacja: "wszyscy razem przeciw grze",
   ukryty_zdrajca: "razem, ale ktoś po cichu zdradza",
   druzyny: "drużyny",
+  jeden_na_wszystkich: "jeden na wszystkich",
+  zmiana_stron: "role ukryte i ktoś może zmienić stronę w trakcie",
   negocjacje_i_handel: "na siebie, z handlem i umowami",
 };
 
@@ -122,7 +124,9 @@ export function loadAtlas(file: string): KnownGame[] {
 /** The known games nearest to the ordered sliders. */
 export function similarGames(brief: Brief, atlas: KnownGame[]): NonNullable<Brief["similar"]> {
   const wanted: Record<string, number> = { ...brief.features };
-  if (brief.relation && brief.relation !== "druzyny") wanted[brief.relation] ??= 0.9;
+  const feature: Record<string, string> = { jeden_na_wszystkich: "asymetria_zasad", zmiana_stron: "ukryty_zdrajca", druzyny: "" };
+  const relation = brief.relation ? (feature[brief.relation] ?? brief.relation) : "";
+  if (relation) wanted[relation] ??= 0.9;
   if (!Object.keys(wanted).length) return [];
   const distance = (game: KnownGame): number =>
     [...new Set([...Object.keys(wanted), ...Object.keys(game.features)])].reduce(

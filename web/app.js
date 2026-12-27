@@ -40,6 +40,7 @@ function tableCard(game) {
     el("h2", {}, game.title),
     el("p", {}, game.summary),
     el("p", {}, el("a", { href: `/stol/${encodeURIComponent(game.id)}` }, "Zagraj z botami i pozmieniaj zasady →")),
+    el("p", {}, el("a", { href: `/warsztat.html#from=${encodeURIComponent(game.id)}` }, "Zmień zasady słowami")),
   );
 }
 

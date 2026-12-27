@@ -61,7 +61,7 @@ export interface GeneratedGame {
   presentationError?: string | null;
 }
 
-class JsonStore<T extends { id: string; createdAt: string }> {
+export class JsonStore<T extends { id: string; createdAt: string }> {
   readonly #dir: string;
   readonly #what: string;
 
