@@ -27,9 +27,20 @@ async function api(path, { token, body } = {}) {
 const fail = (error) => (errorBox.textContent = error.status ? error.message : "Brak połączenia z serwerem.");
 
 async function lobby(current) {
-  const games = await api("/api/games");
+  const [games, tables] = await Promise.all([api("/api/games"), api("/api/stoly")]);
   if (current !== page) return;
-  main.replaceChildren(...games.map(gameCard));
+  main.replaceChildren(...tables.map(tableCard), ...games.map(gameCard));
+}
+
+/** A game with a rule card: one page with bots, its numbers and its rules to try. */
+function tableCard(game) {
+  return el(
+    "section",
+    {},
+    el("h2", {}, game.title),
+    el("p", {}, game.summary),
+    el("p", {}, el("a", { href: `/stol/${encodeURIComponent(game.id)}` }, "Zagraj z botami i pozmieniaj zasady →")),
+  );
 }
 
 function gameCard(game) {

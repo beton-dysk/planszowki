@@ -3,6 +3,7 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CardGames, PAGE_POLICY } from "./card-games.js";
 import { DesignApi, MAX_DESIGN_BODY_BYTES } from "./design-api.js";
 import { GenerateApi } from "./generate-api.js";
 import { checkPresentation } from "./present/schema.js";
@@ -162,6 +163,7 @@ export function createApp(
   tables?: Tables,
   designs = new DesignApi(),
   generator = new GenerateApi(designs),
+  cardGames = new CardGames(designs.dataDir),
 ): Server {
   // By default the lobby also offers the published generated games.
   const lobby = tables ?? new Tables({}, generator.games);
@@ -179,6 +181,8 @@ export function createApp(
         } else if (path === "/api/generated" || path.startsWith("/api/generated/")) {
           const reply = await generator.handle(path, req, () => readJson(req));
           if (reply) return sendJson(res, reply.status, reply.body);
+        } else if (path === "/api/stoly" && req.method === "GET") {
+          return sendJson(res, 200, cardGames.list());
         } else if (await api(lobby, path, req, res)) return;
         sendJson(res, 404, { error: "Nie znaleziono" });
       } catch (error) {
@@ -195,6 +199,19 @@ export function createApp(
     }
     if (path === "/health") {
       return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ status: "ok" }));
+    }
+    const table = /^\/stol\/([^/]+)$/.exec(path)?.[1];
+    if (table) {
+      try {
+        const html = await cardGames.page(table);
+        if (html === null) return sendText(res, 404, "Nie znaleziono");
+        res.setHeader("content-security-policy", PAGE_POLICY);
+        res.setHeader("cache-control", "no-store");
+        return send(res, 200, "text/html; charset=utf-8", html);
+      } catch (error) {
+        console.error(error);
+        return sendText(res, 500, "Błąd serwera.");
+      }
     }
     // Generated games keep their presentation with the game, not in the web directory.
     const generated = /^\/present\/(g-[0-9a-f-]+)\.json$/.exec(path)?.[1];
