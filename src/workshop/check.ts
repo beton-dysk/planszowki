@@ -43,6 +43,42 @@ export interface CheckInput {
 
 const strip = (code: string): string => code.replace(/^import .*$/gm, "").replace(/^export (default )?/gm, "");
 
+/**
+ * The blocks `pokaz()` may return, checked by drawing a few games. The contract names the
+ * blocks but not their shapes, and the table of the skill stops at the first wrong one.
+ */
+const SCREEN_CHECK = `
+function __screen(g) {
+  if (!g.pokaz) return null;
+  const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+  const shape = {
+    liczby: [isObj, "{nazwa: wartość}"],
+    pasek: [(x) => Array.isArray(x) && x.length === 2 && x.every((n) => typeof n === "number"), "[ile, z_ilu]"],
+    karty: [Array.isArray, "[tekst, ...]"],
+    lista: [Array.isArray, "[tekst, ...]"],
+    siatka: [(x) => isObj(x) && typeof x.kol === "number" && Array.isArray(x.pola) && x.pola.every((p) => isObj(p) && Array.isArray(p.znaki) && p.znaki.every(Array.isArray)), "{kol: liczba_kolumn, pola: [{n, tlo, znaki: [[tekst, 0|1|2], ...]}, ...]}"],
+    gracze: [(x) => Array.isArray(x) && x.length > 0 && x.every((r) => isObj(r) && typeof r.g === "number" && isObj(r.pola)), "[{g: numer_gracza, pola: {nazwa: wartość}}, ...]"],
+  };
+  try {
+    for (let seed = 1; seed <= 3; seed++) {
+      const los = losZ(seed), s = nowa(g, { gracze: g.gracze[seed === 1 ? 0 : 1] }, los);
+      for (let step = 0; step < 60 && !g.koniec(s); step++) {
+        if (step % 6 === 0) for (let p = 0; p < s.strona.length; p++) {
+          const blocks = g.pokaz(s, p);
+          if (!Array.isArray(blocks)) return "pokaz() ma zwrócić listę bloków";
+          for (const b of blocks) for (const [key, [ok, want]] of Object.entries(shape)) {
+            if (b[key] !== undefined && !ok(b[key])) return "blok \\"" + key + "\\" w pokaz() ma mieć kształt " + want;
+          }
+        }
+        const moves = {};
+        for (const p of g.kto(s)) moves[p] = los.jeden(g.ruchy(s, p));
+        g.zrob(s, moves, los);
+      }
+    }
+  } catch (e) { return "pokaz() rzuca błąd: " + e.message; }
+  return null;
+}`;
+
 /** One script: the skill's shared code, its checker and the engine under test. */
 export function buildProgram(shared: string, checker: string, { engine, card, examples }: CheckInput): string {
   if (/\bimport\b\s*[({'"*\w]/.test(engine)) throw new Error("silnik nie może niczego importować");
@@ -64,7 +100,11 @@ export function buildProgram(shared: string, checker: string, { engine, card, ex
     module_,
     ";return otworz(__engine); })();",
     "async function wczytaj() { return { gra: __game, przyklady: __data.examples, karta: __data.card }; }",
-    'return JSON.stringify(await glowna("."));',
+    SCREEN_CHECK,
+    'const __report = await glowna(".");',
+    "const __bad = __screen(__game);",
+    'if (__bad) __report.umowa.push({ co: "ekran gry", ile: 1, tresc: __bad });',
+    "return JSON.stringify(__report);",
     "})()",
   ].join("\n");
 }

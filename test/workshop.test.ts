@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fakeProvider } from "../src/llm/provider.js";
-import { buildProgram, type CheckReport } from "../src/workshop/check.js";
+import { buildProgram, skillChecker, type CheckReport } from "../src/workshop/check.js";
 import { MAX_REPAIRS, Workshop, type Job } from "../src/workshop/workshop.js";
 
 const CARD = "# Noc\n\n## Strony\n\n## Zasady\n\n### `krok` Krok (x)\n\n## Liczby\n\n## Koniec i punkty\n";
@@ -60,4 +60,25 @@ test("a game that never passes is kept, with what is wrong", async (t) => {
 
 test("an engine that imports something is not even run", () => {
   assert.throws(() => buildProgram("", "", { engine: "import fs from 'node:fs';\nexport default 1", card: "", examples: [] }));
+});
+
+test("a screen block of the wrong shape counts as a mistake", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "screen-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "scripts"));
+  writeFileSync(
+    join(dir, "scripts", "wspolne.mjs"),
+    "export const losZ = () => ({ jeden: (a) => a[0] });\nexport const nowa = (g) => g.start();\nexport const otworz = (m) => m;\n",
+  );
+  writeFileSync(join(dir, "scripts", "sprawdz.mjs"), "export async function glowna() { return { umowa: [], niezgodnosci: [], przyklady: [], martwe: [] }; }\n");
+  const engine = (siatka: string) => `export default {
+    gracze: [2, 2], start: () => ({ strona: ["a", "b"] }), koniec: () => [1, 0], pokaz: () => [{ siatka: ${siatka} }] };
+  `;
+  const check = skillChecker(dir);
+  // A finished game is never drawn, so this one stays open for a step.
+  const open = (s: string) => engine(s).replace("koniec: () => [1, 0]", "koniec: (s) => s.n ? [1, 0] : null, kto: () => [0], ruchy: () => [{}], zrob: (s) => { s.n = 1; }");
+  const bad = await check({ engine: open("[['x']]"), card: "", examples: [] });
+  assert.match(bad.umowa[0]!.tresc, /siatka/);
+  const good = await check({ engine: open("{ kol: 1, pola: [{ n: 0, znaki: [] }] }"), card: "", examples: [] });
+  assert.deepEqual(good.umowa, []);
 });
