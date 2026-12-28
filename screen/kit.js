@@ -468,12 +468,17 @@ function panel(which, refresh) {
       el("label", {}, "Graczy", select(Array.from({ length: max - min + 1 }, (_, i) => [min + i, String(min + i)]), players, (v) => ((players = v), (me = Math.min(me, v - 1)), start(), panel("change", true)))),
       el("h2", {}, "Liczby"),
       ...Object.entries(gra.liczby).map(([key, value]) => {
+        const set = (v) => {
+          if (v === value) delete change.liczby[key];
+          else change.liczby[key] = v;
+        };
+        // A number that picks a variant is shown as the names of the variants.
+        const names = gra.opcje?.[key];
+        if (names) return el("label", {}, OP[ID].liczby[key] || key, select(names.map((t, i) => [i, t]), change.liczby[key] ?? value, set));
         const input = el("input", { type: "number", step: "any", value: change.liczby[key] ?? value });
         input.onchange = () => {
           const v = +input.value;
-          if (input.value === "" || !Number.isFinite(v)) return;
-          if (v === value) delete change.liczby[key];
-          else change.liczby[key] = v;
+          if (input.value !== "" && Number.isFinite(v)) set(v);
         };
         return el("label", {}, OP[ID].liczby[key] || key, input);
       }),
