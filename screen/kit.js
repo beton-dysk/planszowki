@@ -24,6 +24,30 @@ const name = (g) => (g === me ? "Ty" : NAMES[g]);
 const words = (t) => String(t).replace(/@(\d)/g, (_, g) => name(+g));
 const moveName = (m) => words(gra.nazwij ? gra.nazwij(state, me, m) : JSON.stringify(m));
 const sideName = (s) => (gra.nazwy || {})[s] || s;
+/** A drawing module may bring its own player for a game the searching bot cannot play. */
+const botMove = (s, g, random) => (WIDOK.bot ? WIDOK.bot(gra, s, g, random) : mysl(gra, s, g, 150, random).ruch);
+
+/** Comparing with a game's own player: who won, seat by seat, and how long it took. */
+function ownSeries(options, n) {
+  const results = [];
+  for (let i = 0; i < n; i++) {
+    const r = losZ(i + 1);
+    const s = nowa(gra, options, r);
+    const bots = losZ(i * 7 + 13);
+    let steps = 0;
+    while (!gra.koniec(s) && steps++ < 1500) gra.zrob(s, Object.fromEntries(gra.kto(s).map((g) => [g, WIDOK.bot(gra, s, g, bots)])), r);
+    results.push({ w: gra.koniec(s), runda: s.runda, strona: s.strona });
+  }
+  const bySide = {};
+  for (const { w, strona } of results) {
+    for (const side of new Set(strona)) {
+      const seats = strona.map((x, g) => (x === side ? g : -1)).filter((g) => g >= 0);
+      (bySide[side] ??= []).push(w ? Math.max(...seats.map((g) => w[g])) : 0);
+    }
+  }
+  const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+  return { sides: Object.fromEntries(Object.entries(bySide).map(([side, list]) => [side, mean(list)])), rounds: mean(results.map((r) => r.runda)) };
+}
 
 async function loadArt() {
   for (const [key, svg] of Object.entries(ART)) {
@@ -266,7 +290,7 @@ async function loop(current) {
       await wait(others.length > 1 ? 120 : 650);
       for (const g of others) {
         if (current !== run) return;
-        choices[g] = mysl(gra, state, g, 150, botRng).ruch;
+        choices[g] = botMove(state, g, botRng);
       }
     }
     if (current !== run) return;
@@ -283,6 +307,7 @@ async function loop(current) {
 async function compare(out) {
   const N = 40;
   const changed = Object.keys(change.liczby).length + Object.keys(change.bez).length > 0;
+  if (WIDOK.bot) return compareOwn(out, changed);
   const results = [[], []];
   const progress = el("p", {});
   out.replaceChildren(progress);
@@ -305,6 +330,20 @@ async function compare(out) {
   out.replaceChildren(
     el("table", {}, line("th", [`${N} partii`, "karta", ...(B ? ["po zmianie"] : [])]), ...rows.map((r) => line("td", B ? r : r.slice(0, 2)))),
     el("p", {}, "Różnice poniżej 20 punktów procentowych mogą być przypadkiem. Boty nie rozmawiają i nie blefują."),
+  );
+}
+
+async function compareOwn(out, changed) {
+  out.replaceChildren(el("p", {}, "Liczę…"));
+  await wait(20);
+  const A = ownSeries({ gracze: players }, 400);
+  const B = changed ? ownSeries({ gracze: players, ...change }, 400) : null;
+  const pct = (x) => (x == null ? "–" : Math.round(x * 100) + "%");
+  const rows = [...Object.keys(A.sides).map((s) => [`wygrywa ${sideName(s)}`, pct(A.sides[s]), B && pct(B.sides[s])]), ["koniec w rundzie", A.rounds.toFixed(1), B && B.rounds.toFixed(1)]];
+  const line = (tag, cells) => el("tr", {}, ...cells.map((c) => el(tag, {}, String(c ?? "–"))));
+  out.replaceChildren(
+    el("table", {}, line("th", ["400 partii", "karta", ...(B ? ["po zmianie"] : [])]), ...rows.map((r) => line("td", B ? r : r.slice(0, 2)))),
+    el("p", {}, "Liczone botami z prostą regułą tej gry. Ludzie zagrają inaczej."),
   );
 }
 
