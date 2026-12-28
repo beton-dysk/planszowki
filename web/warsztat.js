@@ -123,12 +123,27 @@ function diagram(text) {
   const edges = [...text.matchAll(/^- *(.+?) *(?:->|→) *([^:]+?) *: *(.+)$/gm)].map((m) => ({ from: m[1].replace(/`/g, ""), to: m[2].replace(/`/g, ""), label: m[3].replace(/`/g, "") }));
   if (!edges.length) return null;
   const names = [...new Set(edges.flatMap((e) => [e.from, e.to]))];
-  // A box goes one row below the lowest box that feeds it; circles are cut after a few passes.
+  // A box goes one row below the lowest box that feeds it. The arrows that close a loop,
+  // found by walking from the sources, do not count.
+  const seen = new Map();
+  const loops = new Set();
+  const walk = (n) => {
+    seen.set(n, "open");
+    for (const e of edges.filter((x) => x.from === n)) {
+      if (seen.get(e.to) === "open") loops.add(e);
+      else if (!seen.has(e.to)) walk(e.to);
+    }
+    seen.set(n, "done");
+  };
+  const sources = names.filter((n) => !edges.some((e) => e.to === n));
+  for (const n of [...sources, ...names]) if (!seen.has(n)) walk(n);
+  const down = edges.filter((e) => !loops.has(e));
   const depth = new Map(names.map((n) => [n, 0]));
-  const back = (e) => names.indexOf(e.to) < names.indexOf(e.from);
   for (let pass = 0; pass < names.length; pass++) {
-    for (const e of edges) if (!back(e)) depth.set(e.to, Math.max(depth.get(e.to), depth.get(e.from) + 1));
+    for (const e of down) depth.set(e.to, Math.max(depth.get(e.to), depth.get(e.from) + 1));
   }
+  // A source sits just above what it feeds, not at the very top.
+  for (const n of sources) depth.set(n, Math.max(0, Math.min(...down.filter((e) => e.from === n).map((e) => depth.get(e.to))) - 1) || 0);
   const rows = [];
   for (const n of names) (rows[depth.get(n)] ??= []).push(n);
   const filled = rows.filter(Boolean);
@@ -142,7 +157,7 @@ function diagram(text) {
     if (text) node.textContent = text;
     return node;
   };
-  const svg = make("svg", { viewBox: `0 0 ${W} ${30 + (filled.length - 1) * ROW + 30}`, width: "100%", role: "img", "aria-label": "Co napędza co w grze" });
+  const svg = make("svg", { viewBox: `0 -30 ${W} ${60 + (filled.length - 1) * ROW + 30}`, width: "100%", role: "img", "aria-label": "Co napędza co w grze" });
   const marker = make("marker", { id: "grot", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" });
   marker.append(make("path", { d: "M0 0L10 5L0 10z", fill: "currentColor" }));
   svg.append(marker);
@@ -150,8 +165,9 @@ function diagram(text) {
   edges.forEach((e, i) => {
     const a = at.get(e.from), b = at.get(e.to);
     const up = b.y <= a.y;
-    // Arrows that go back up bend to the side, so they do not run through the boxes.
-    const bend = up ? (a.x <= W / 2 ? -90 : 90) : (i % 2 ? 18 : -18);
+    // Arrows that go back up, or pass a row, bend to the side so as not to run through boxes.
+    const far = up || b.y - a.y > ROW;
+    const bend = far ? (a.x + b.x <= W ? -110 : 110) : i % 2 ? 18 : -18;
     const start = { x: a.x, y: a.y + (up ? -18 : 18) }, end = { x: b.x, y: b.y + (b.y === a.y ? -18 : up ? 18 : -18) };
     const mid = { x: (start.x + end.x) / 2 + bend, y: (start.y + end.y) / 2 - (b.y === a.y ? 40 : 0) };
     svg.append(make("path", { d: `M${start.x} ${start.y} Q${mid.x} ${mid.y} ${end.x} ${end.y}`, fill: "none", stroke: "currentColor", "stroke-width": "1.5", "marker-end": "url(#grot)" }));
@@ -162,11 +178,12 @@ function diagram(text) {
   for (let i = 1; i < labels.length; i++) {
     for (let k = 0; k < i; k++) if (Math.abs(labels[i].x - labels[k].x) < 130 && Math.abs(labels[i].y - labels[k].y) < 17) labels[i].y = labels[k].y + 17;
   }
-  for (const l of labels) svg.append(make("text", { x: l.x, y: l.y + 4, "text-anchor": "middle", "font-size": "13", class: "edge" }, l.text));
   for (const [n, p] of at) {
     svg.append(make("rect", { x: p.x - BOX / 2, y: p.y - 18, width: BOX, height: 36, rx: 9, class: "node" }));
     svg.append(make("text", { x: p.x, y: p.y + 5, "text-anchor": "middle", "font-size": "15", "font-weight": "700", fill: "currentColor" }, n));
   }
+  // Last, so that no box covers what an arrow says.
+  for (const l of labels) svg.append(make("text", { x: l.x, y: l.y + 4, "text-anchor": "middle", "font-size": "13", class: "edge" }, l.text));
   return svg;
 }
 
