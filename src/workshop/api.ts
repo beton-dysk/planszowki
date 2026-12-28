@@ -54,9 +54,9 @@ export class WorkshopApi {
     return job;
   }
 
-  #start(job: Job, step: (provider: Provider) => Promise<void>, model?: string): Reply {
+  #start(job: Job, step: (provider: Provider) => Promise<void>, model: string = this.#strong()): Reply {
     const name = process.env.WORKSHOP_PROVIDER || "claude";
-    const effort = model ? process.env.WORKSHOP_EFFORT || "high" : undefined;
+    const effort = process.env.WORKSHOP_EFFORT || "high";
     const provider = this.#designs.provider(name, undefined, WORKSHOP_TIMEOUT_MS, model, effort);
     job.error = null;
     this.#busy.add(job.id);
@@ -83,7 +83,7 @@ export class WorkshopApi {
     return { status: 202, body: this.#view(job) };
   }
 
-  /** Writing code and drawings gets the stronger model; WORKSHOP_MODEL overrides it. */
+  /** The workshop writes with the stronger model; WORKSHOP_MODEL overrides it. */
   #strong(): string {
     return process.env.WORKSHOP_MODEL || "opus";
   }
@@ -185,7 +185,7 @@ export class WorkshopApi {
       if (wish !== undefined && (typeof wish !== "string" || wish.length > MAX_CORRECTION)) {
         throw new TableError(400, `Napisz do ${MAX_CORRECTION} znaków.`);
       }
-      return this.#start(job, (provider) => this.#workshop.drawGame(job, provider, wish?.trim() || undefined), this.#strong());
+      return this.#start(job, (provider) => this.#workshop.drawGame(job, provider, wish?.trim() || undefined));
     }
     const text = body.text;
     if (typeof text !== "string" || !text.trim() || text.length > MAX_CORRECTION) {
