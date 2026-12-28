@@ -16,6 +16,10 @@ export interface ClaudeOptions {
   command?: string;
   timeoutMs?: number;
   log?: CallLog;
+  /** Overrides CLAUDE_MODEL for this provider. */
+  model?: string;
+  /** The CLI's reasoning effort: low, medium, high, xhigh or max. */
+  effort?: string;
 }
 
 /** One CLI process at a time for the whole server: each one costs a few hundred MiB. */
@@ -78,7 +82,7 @@ function readResult(stdout: string): Reply {
 export function claudeProvider(options: ClaudeOptions = {}): Provider {
   const { env = process.env, command = "claude", timeoutMs = DEFAULT_TIMEOUT_MS } = options;
   const token = env.CLAUDE_CODE_OAUTH_TOKEN ?? "";
-  const model = env.CLAUDE_MODEL || DEFAULT_MODEL;
+  const model = options.model || env.CLAUDE_MODEL || DEFAULT_MODEL;
 
   async function run(system: string, input: string): Promise<Reply> {
     // Also the working directory, so the CLI finds no project files around it.
@@ -96,6 +100,7 @@ export function claudeProvider(options: ClaudeOptions = {}): Provider {
         "--no-session-persistence",
         "--output-format", "json",
         "--model", model,
+        ...(options.effort ? ["--effort", options.effort] : []),
       ];
       return await new Promise<Reply>((resolve, reject) => {
         // detached: its own process group, so a timeout also kills its children.

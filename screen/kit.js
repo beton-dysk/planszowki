@@ -1,0 +1,382 @@
+// The shell of a graphical table. It runs inside the sandboxed page of one game, after the
+// skill's shared code (losZ, nowa, mysl, partia, zbierz, kopia, GRY), the card texts (OP),
+// the SVG art (ART) and the game's own drawing module (WIDOK). It knows no rules: it plays
+// through the engine contract and lets the drawing module show a view and mark what is
+// clickable. A move the drawing does not offer stays available as a button.
+const ID = Object.keys(GRY)[0];
+const gra = GRY[ID];
+const NAMES = ["Ada", "Bartek", "Celina", "Darek", "Ewa", "Filip", "Gosia", "Heniek"];
+const SEATS = ["#e8b04b", "#5ab0f0", "#e06c75", "#6fcf97", "#c792ea", "#f2915a", "#56c2c2", "#d7d3c8"];
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c !== null && c !== false && c !== undefined));
+  return node;
+};
+const hex = (c) => (typeof c === "string" ? Number.parseInt(c.slice(1, 7), 16) : c);
+
+let players = Math.min(gra.gracze[1], Math.max(gra.gracze[0], 4));
+let me = 0;
+let change = { liczby: {}, bez: {} };
+let state, rng, botRng, run = 0, resolve = null, news = [], side = "", app, textures = {}, seen = new Map(), moving = [];
+
+const name = (g) => (g === me ? "Ty" : NAMES[g]);
+const words = (t) => String(t).replace(/@(\d)/g, (_, g) => name(+g));
+const moveName = (m) => words(gra.nazwij ? gra.nazwij(state, me, m) : JSON.stringify(m));
+const sideName = (s) => (gra.nazwy || {})[s] || s;
+
+async function loadArt() {
+  for (const [key, svg] of Object.entries(ART)) {
+    try {
+      // An SVG without a size decodes to nothing: take it from the view box.
+      let source = svg;
+      if (!/<svg[^>]*\swidth=/.test(source)) {
+        const box = /viewBox="\s*[\d.-]+\s+[\d.-]+\s+([\d.]+)\s+([\d.]+)/.exec(source);
+        source = source.replace("<svg", `<svg width="${box ? box[1] * 4 : 256}" height="${box ? box[2] * 4 : 256}"`);
+      }
+      const image = new Image();
+      image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source);
+      await image.decode();
+      textures[key] = PIXI.Texture.from(image);
+    } catch (error) {
+      console.warn("art", key, error);
+    }
+  }
+}
+
+/** What the drawing module gets: the view, the legal moves and helpers around PixiJS. */
+function makeKit(view, moves, bound) {
+  const root = new PIXI.Container();
+  app.stage.addChild(root);
+  const add = (object, parent = root) => (parent.addChild(object), object);
+  const paint = (g, style = {}) => {
+    if (style.fill !== undefined) g.fill({ color: hex(style.fill), alpha: style.alpha ?? 1 });
+    if (style.stroke !== undefined) g.stroke({ color: hex(style.stroke), width: style.width ?? 2, alpha: style.strokeAlpha ?? 1 });
+    return g;
+  };
+  const shape = (draw, style, parent) => add(paint(draw(new PIXI.Graphics()), style), parent);
+  const kit = {
+    PIXI,
+    stage: root,
+    width: app.screen.width,
+    height: app.screen.height,
+    view,
+    me,
+    numbers: state.liczby,
+    round: state.runda,
+    accent: "#7debff",
+    players: state.strona.map((_, g) => ({
+      seat: g,
+      name: name(g),
+      side: view.strona ? view.strona[g] : "?",
+      sideName: view.strona ? sideName(view.strona[g]) : "?",
+      color: SEATS[g % SEATS.length],
+      isMe: g === me,
+      toMove: !gra.koniec(state) && gra.kto(state).includes(g),
+    })),
+    moves,
+    moveName,
+    add,
+    group: (x = 0, y = 0, parent) => {
+      const c = add(new PIXI.Container(), parent);
+      c.position.set(x, y);
+      return c;
+    },
+    rect: (x, y, w, h, style = {}, parent) => shape((g) => (style.radius ? g.roundRect(x, y, w, h, style.radius) : g.rect(x, y, w, h)), style, parent),
+    circle: (x, y, r, style = {}, parent) => shape((g) => g.circle(x, y, r), style, parent),
+    poly: (points, style = {}, parent) => shape((g) => g.poly(points), style, parent),
+    line: (points, style = {}, parent) => {
+      const g = new PIXI.Graphics().moveTo(points[0], points[1]);
+      for (let i = 2; i < points.length; i += 2) g.lineTo(points[i], points[i + 1]);
+      return add(g.stroke({ color: hex(style.stroke ?? "#ffffff"), width: style.width ?? 3, alpha: style.strokeAlpha ?? 1, cap: "round", join: "round" }), parent);
+    },
+    /** Corner points of a hexagon; flat = true for a flat top. */
+    hexPoints: (cx, cy, r, flat = false) =>
+      Array.from({ length: 6 }, (_, i) => (Math.PI / 3) * i + (flat ? 0 : -Math.PI / 2)).flatMap((a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)]),
+    hex: (cx, cy, r, style = {}, parent) => kit.poly(kit.hexPoints(cx, cy, r, style.flat), style, parent),
+    /** Centre of a hex at axial (q, r) with a pointy top, relative to hex (0, 0). */
+    axial: (q, r, size) => ({ x: size * Math.sqrt(3) * (q + r / 2), y: size * 1.5 * r }),
+    text: (value, x, y, style = {}, parent) => {
+      const t = new PIXI.Text({
+        text: words(value),
+        style: {
+          fontFamily: "system-ui, sans-serif",
+          fontSize: style.size ?? 16,
+          fill: hex(style.color ?? "#f3ede0"),
+          fontWeight: style.bold ? "700" : "400",
+          align: style.align ?? "left",
+          ...(style.wrap ? { wordWrap: true, wordWrapWidth: style.wrap } : {}),
+        },
+      });
+      t.anchor.set(style.align === "center" ? 0.5 : style.align === "right" ? 1 : 0, style.middle ? 0.5 : 0);
+      t.position.set(x, y);
+      return add(t, parent);
+    },
+    hasArt: (key) => Boolean(textures[key]),
+    /** An SVG of the game, centred on x, y, fitting a square of `size`. */
+    art: (key, x, y, size, parent) => {
+      const texture = textures[key];
+      if (!texture) {
+        const fallback = kit.group(x, y, parent);
+        kit.circle(0, 0, size / 2, { fill: "#4b4260" }, fallback);
+        kit.text(String(key).slice(0, 2), 0, 0, { size: size / 2.5, align: "center", middle: true }, fallback);
+        return fallback;
+      }
+      const sprite = new PIXI.Sprite(texture);
+      sprite.anchor.set(0.5);
+      sprite.scale.set(size / Math.max(texture.width, texture.height));
+      sprite.position.set(x, y);
+      return add(sprite, parent);
+    },
+    /**
+     * Gives an object an identity across redraws: it slides from where it was, or pops in
+     * when it is new. For pawns, placed tiles and cards.
+     */
+    key: (object, key) => {
+      const before = seen.get(key);
+      const now = { x: object.x, y: object.y };
+      if (!before) moving.push({ object, pop: true, t: 0, scale: object.scale.x });
+      else if (before.x !== now.x || before.y !== now.y) moving.push({ object, from: before, to: now, t: 0 });
+      bound.keys.set(key, now);
+      return object;
+    },
+    /** Makes an object perform a move (or offers a choice among several). */
+    click: (object, list, options = {}) => {
+      const wanted = (Array.isArray(list) ? list : [list]).filter((m) => moves.includes(m));
+      if (!wanted.length) return false;
+      wanted.forEach((m) => bound.moves.add(m));
+      object.eventMode = "static";
+      object.cursor = "pointer";
+      object.on("pointerover", () => (object.alpha = 0.8));
+      object.on("pointerout", () => (object.alpha = 1));
+      object.on("pointertap", (event) => pick(wanted, event.client.x, event.client.y));
+      if (options.outline !== false) bound.outlines.push(object);
+      return true;
+    },
+  };
+  return { kit, root, add };
+}
+
+function pick(list, x, y) {
+  const menu = $("#menu");
+  menu.style.display = "none";
+  if (list.length === 1) return choose(list[0]);
+  menu.replaceChildren(...list.map((m) => el("button", { onclick: () => (menu.style.display = "none", choose(m)) }, moveName(m))), el("button", { onclick: () => (menu.style.display = "none") }, "anuluj"));
+  menu.style.display = "block";
+  menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px";
+  menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
+}
+
+function choose(move) {
+  const done = resolve;
+  resolve = null;
+  $("#menu").style.display = "none";
+  done?.(move);
+}
+
+function fallback(error) {
+  const box = $("#broken");
+  box.style.display = "block";
+  const blocks = gra.pokaz ? gra.pokaz(state, me) : [];
+  box.replaceChildren(
+    el("p", {}, `Grafika tej gry ma błąd: ${error.message}. Grać można dalej przyciskami. Napisz to w warsztacie przy „Popraw grafikę”.`),
+    ...blocks.map((b) => el("p", {}, `${b.t ? b.t + ": " : ""}${words(JSON.stringify(b.liczby ?? b.karty ?? b.lista ?? b.pasek ?? b.gracze ?? b.siatka?.pola?.map((p) => p.znaki.map((z) => z[0]).join(" ")) ?? ""))}`)),
+  );
+}
+
+function draw() {
+  const winners = gra.koniec(state);
+  const mine = resolve !== null;
+  const moves = mine ? gra.ruchy(state, me) : [];
+  const bound = { moves: new Set(), outlines: [], keys: new Map() };
+  app.stage.removeChildren().forEach((c) => c.destroy({ children: true }));
+  moving = [];
+  $("#broken").style.display = "none";
+  try {
+    const { kit, root } = makeKit(gra.widzi(state, me), moves, bound);
+    WIDOK.draw(kit);
+    seen = bound.keys;
+    for (const object of bound.outlines) {
+      if (object.destroyed) continue;
+      const b = object.getBounds();
+      root.addChild(new PIXI.Graphics().roundRect(b.x - 3, b.y - 3, b.width + 6, b.height + 6, 9).stroke({ color: 0x7debff, width: 2 }));
+    }
+  } catch (error) {
+    console.error(error);
+    bound.moves.clear();
+    fallback(error);
+  }
+  const status = $("#status");
+  status.className = mine ? "mine" : "";
+  status.textContent = winners
+    ? winners[me] >= 1 ? "Wygrywasz!" : winners[me] > 0 ? "Dzielisz wygraną" : "Przegrywasz"
+    : mine ? (gra.kto(state).length > 1 ? "Wszyscy wybierają naraz. Twój wybór" : "Twój ruch") : `${name(gra.kto(state)[0])} myśli…`;
+  const rest = moves.filter((m) => !bound.moves.has(m));
+  const tray = $("#tray");
+  if (winners) {
+    const who = winners.flatMap((w, g) => (w > 0 ? [name(g)] : []));
+    tray.replaceChildren(el("b", {}, who.length ? `Wygrywa: ${who.join(", ")}` : "Nikt nie wygrywa"), el("button", { className: "go", onclick: start }, "Jeszcze raz"));
+  } else if (rest.length) {
+    tray.replaceChildren(...rest.map((m) => el("button", { onclick: () => choose(m) }, moveName(m))));
+  } else tray.replaceChildren(el("span", {}, mine ? "Kliknij na planszy." : ""));
+  $("#news").replaceChildren(...news.slice(-3).map((t) => el("p", { title: words(t) }, words(t))));
+}
+
+function animate(ticker) {
+  for (const m of moving) {
+    if (m.object.destroyed || m.t >= 1) continue;
+    m.t = Math.min(1, m.t + ticker.deltaMS / 420);
+    const e = 1 - (1 - m.t) ** 3;
+    if (m.pop) m.object.scale.set(m.scale * (1 + 0.35 * (1 - e)));
+    else m.object.position.set(m.from.x + (m.to.x - m.from.x) * e, m.from.y + (m.to.y - m.from.y) * e);
+  }
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function start() {
+  run++;
+  const seed = Date.now() % 1e9;
+  rng = losZ(seed);
+  botRng = losZ(seed + 7);
+  state = nowa(gra, { gracze: players, ...change }, rng);
+  me = Math.min(me, players - 1);
+  news = [];
+  seen = new Map();
+  resolve = null;
+  loop(run);
+}
+
+async function loop(current) {
+  while (current === run) {
+    if (gra.koniec(state)) return draw();
+    const toMove = gra.kto(state);
+    const choices = {};
+    if (toMove.includes(me)) {
+      const moves = gra.ruchy(state, me);
+      if (moves.length === 1 && toMove.length > 1) choices[me] = moves[0];
+      else {
+        choices[me] = await new Promise((r) => ((resolve = r), draw()));
+        if (current !== run) return;
+      }
+    }
+    const others = toMove.filter((g) => g !== me);
+    if (others.length) {
+      draw();
+      await wait(others.length > 1 ? 120 : 650);
+      for (const g of others) {
+        if (current !== run) return;
+        choices[g] = mysl(gra, state, g, 150, botRng).ruch;
+      }
+    }
+    if (current !== run) return;
+    const before = kopia(state);
+    gra.zrob(state, choices, rng);
+    const told = gra.opowiedz
+      ? gra.opowiedz(before, choices, state, me)
+      : Object.entries(choices).map(([g, m]) => `@${g}: ${gra.nazwij ? gra.nazwij(before, +g, m) : JSON.stringify(m)}`);
+    news.push(...told);
+    if (side === "history") panel("history", true);
+  }
+}
+
+async function compare(out) {
+  const N = 40;
+  const changed = Object.keys(change.liczby).length + Object.keys(change.bez).length > 0;
+  const results = [[], []];
+  const progress = el("p", {});
+  out.replaceChildren(progress);
+  for (let i = 0; i < N; i++) {
+    for (let w = 0; w < (changed ? 2 : 1); w++) {
+      results[w].push(partia(gra, { gracze: players, ...(w ? change : {}), boty: () => 50 }, i + 1));
+      await wait(0);
+    }
+    progress.textContent = `Boty grają: ${i + 1} z ${N}`;
+    if (!out.isConnected) return;
+  }
+  const A = zbierz(results[0]);
+  const B = changed ? zbierz(results[1], Object.keys(A.strony)) : null;
+  const pct = (x) => (x == null ? "–" : Math.round(x * 100) + "%");
+  const rows = [];
+  for (const s in A.strony) if (s !== "sam") rows.push([`wygrywa ${sideName(s)}`, pct(A.strony[s].wynik), B && pct(B.strony[s]?.wynik)]);
+  if (A.strony.sam) A.miejsca.forEach((v, g) => rows.push([`wygrywa miejsce ${g + 1}`, pct(v), B && pct(B.miejsca[g])]));
+  rows.push(["koniec w rundzie", A.rundy, B && B.rundy], ["wszystko jedno, co zrobisz", pct(A.obojetne), B && pct(B.obojetne)]);
+  const line = (tag, cells) => el("tr", {}, ...cells.map((c) => el(tag, {}, String(c ?? "–"))));
+  out.replaceChildren(
+    el("table", {}, line("th", [`${N} partii`, "karta", ...(B ? ["po zmianie"] : [])]), ...rows.map((r) => line("td", B ? r : r.slice(0, 2)))),
+    el("p", {}, "Różnice poniżej 20 punktów procentowych mogą być przypadkiem. Boty nie rozmawiają i nie blefują."),
+  );
+}
+
+function panel(which, refresh) {
+  const box = $("#side");
+  if (!refresh && side === which) {
+    side = "";
+    box.className = "";
+    return;
+  }
+  side = which;
+  box.className = "open";
+  const close = el("button", { onclick: () => panel(which) }, "Zamknij");
+  if (which === "rules") box.replaceChildren(close, el("div", { innerHTML: OP[ID].zasady }));
+  if (which === "history") box.replaceChildren(close, el("h2", {}, "Co się działo"), ...news.slice().reverse().map((t) => el("p", {}, words(t))));
+  if (which === "change") {
+    const select = (values, value, onchange) => {
+      const node = el("select", {}, ...values.map(([v, t]) => el("option", { value: v }, t)));
+      node.value = value;
+      node.onchange = () => onchange(+node.value);
+      return node;
+    };
+    const [min, max] = gra.gracze;
+    const out = el("div");
+    box.replaceChildren(
+      close,
+      el("h2", {}, "Partia"),
+      el("label", {}, "Grasz jako", select(Array.from({ length: players }, (_, g) => [g, `${NAMES[g]} (miejsce ${g + 1})`]), me, (v) => ((me = v), start()))),
+      el("label", {}, "Graczy", select(Array.from({ length: max - min + 1 }, (_, i) => [min + i, String(min + i)]), players, (v) => ((players = v), (me = Math.min(me, v - 1)), start(), panel("change", true)))),
+      el("h2", {}, "Liczby"),
+      ...Object.entries(gra.liczby).map(([key, value]) => {
+        const input = el("input", { type: "number", step: "any", value: change.liczby[key] ?? value });
+        input.onchange = () => {
+          const v = +input.value;
+          if (input.value === "" || !Number.isFinite(v)) return;
+          if (v === value) delete change.liczby[key];
+          else change.liczby[key] = v;
+        };
+        return el("label", {}, OP[ID].liczby[key] || key, input);
+      }),
+      el("h2", {}, "Zasady"),
+      ...Object.entries(gra.zasady || {}).filter(([, r]) => !r.stala).map(([key, rule]) => {
+        const input = el("input", { type: "checkbox", checked: !change.bez[key] });
+        input.onchange = () => (input.checked ? delete change.bez[key] : (change.bez[key] = true));
+        return el("label", {}, rule.opis, input);
+      }),
+      el("p", {}, "Zmiany działają od nowej partii."),
+      el("p", {}, el("button", { className: "go", onclick: start }, "Zagraj po zmianie"), " ", el("button", { onclick: () => compare(out) }, "Porównaj")),
+      out,
+    );
+  }
+}
+
+async function boot() {
+  $("#title").textContent = gra.nazwa;
+  $("#tools").replaceChildren(
+    el("button", { onclick: () => panel("rules") }, "Zasady"),
+    el("button", { onclick: () => panel("history") }, "Historia"),
+    el("button", { onclick: () => panel("change") }, "Zmień grę"),
+    el("button", { onclick: start }, "Nowa partia"),
+    el("button", { onclick: () => (location.href = "/warsztat.html") }, "Warsztat"),
+  );
+  app = new PIXI.Application();
+  const board = $("#board");
+  await app.init({ resizeTo: board, background: WIDOK.background ?? "#17131f", antialias: true, resolution: devicePixelRatio, autoDensity: true });
+  board.prepend(app.canvas);
+  app.ticker.add(animate);
+  await loadArt();
+  new ResizeObserver(() => {
+    app.resize();
+    if (state) draw();
+  }).observe(board);
+  start();
+}
+boot();

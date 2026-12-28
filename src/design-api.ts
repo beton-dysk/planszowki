@@ -32,7 +32,7 @@ export const MAX_FAILURES = 50;
 // Resolved from dist/src/: local runs keep their data in dist/data.
 const DEFAULT_DATA_DIR = fileURLToPath(new URL("../data", import.meta.url));
 
-export type ProviderFactory = (log: CallLog, options?: { timeoutMs?: number }) => Provider;
+export type ProviderFactory = (log: CallLog, options?: { timeoutMs?: number; model?: string; effort?: string }) => Provider;
 
 /** In order of preference: the first available one is the default. */
 const PROVIDERS: Record<string, ProviderFactory> = {
@@ -114,11 +114,11 @@ export class DesignApi {
     }
   }
 
-  provider(name: unknown, log: CallLog = consoleLog, timeoutMs?: number): Provider {
+  provider(name: unknown, log: CallLog = consoleLog, timeoutMs?: number, model?: string, effort?: string): Provider {
     if (typeof name !== "string" || !Object.hasOwn(this.#providers, name)) {
       throw new TableError(400, "Nieznany dostawca modelu.");
     }
-    const provider = this.#providers[name]!(log, timeoutMs === undefined ? {} : { timeoutMs });
+    const provider = this.#providers[name]!(log, { ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
     if (!provider.available) throw new TableError(400, LLM_ERRORS.unavailable);
     return provider;
   }

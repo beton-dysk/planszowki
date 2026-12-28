@@ -111,6 +111,39 @@ export function buildProgram(shared: string, checker: string, { engine, card, ex
 
 export type Checker = (input: CheckInput) => Promise<CheckReport>;
 
+/** Runs a script in the isolated child and returns the string it resolves to. */
+export async function runIsolated(program: string, timeoutMs = CHECK_TIMEOUT_MS): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "check-"));
+  try {
+    const file = join(dir, "job.json");
+    await writeFile(file, JSON.stringify({ program }));
+    const args = [
+      "--permission",
+      `--allow-fs-read=${CHILD}`,
+      `--allow-fs-read=${file}`,
+      "--disallow-code-generation-from-strings",
+      "--max-old-space-size=256",
+      CHILD,
+      file,
+    ];
+    const { stdout } = await run(process.execPath, args, { env: {}, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
+    if (!stdout) throw new Error("sprawdzanie nie zwróciło wyniku");
+    return stdout;
+  } catch (error) {
+    const failed = error as { killed?: boolean; stderr?: string; message: string };
+    if (failed.killed) throw new Error("silnik się zawiesza: sprawdzanie nie skończyło się w wyznaczonym czasie");
+    // The first lines of a stack trace name the syntax or load error.
+    const detail = failed.stderr?.split("\n").find((line) => /Error/.test(line));
+    throw new Error(detail ?? failed.message.slice(0, 300));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** The skill's shared code and an engine, without their imports and exports. */
+export const engineSource = (shared: string, engine: string): string =>
+  [strip(shared), "const __game = (() => {", engine.replace(/^export default /m, "const __engine = "), ";return otworz(__engine); })();"].join("\n");
+
 /** Throws an Error with a Polish-readable message when the engine cannot be checked at all. */
 export function skillChecker(skillDir: string, timeoutMs = CHECK_TIMEOUT_MS): Checker {
   return async (input) => {
@@ -119,31 +152,7 @@ export function skillChecker(skillDir: string, timeoutMs = CHECK_TIMEOUT_MS): Ch
       readFile(join(scripts, "wspolne.mjs"), "utf8"),
       readFile(join(scripts, "sprawdz.mjs"), "utf8"),
     ]);
-    const program = buildProgram(shared, checker, input);
-    const dir = await mkdtemp(join(tmpdir(), "check-"));
-    try {
-      const file = join(dir, "job.json");
-      await writeFile(file, JSON.stringify({ program }));
-      const args = [
-        "--permission",
-        `--allow-fs-read=${CHILD}`,
-        `--allow-fs-read=${file}`,
-        "--disallow-code-generation-from-strings",
-        "--max-old-space-size=256",
-        CHILD,
-        file,
-      ];
-      const { stdout } = await run(process.execPath, args, { env: {}, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
-      if (!stdout) throw new Error("sprawdzanie nie zwróciło wyniku");
-      return JSON.parse(stdout) as CheckReport;
-    } catch (error) {
-      const failed = error as { killed?: boolean; stderr?: string; message: string };
-      if (failed.killed) throw new Error("silnik się zawiesza: sprawdzanie nie skończyło się w wyznaczonym czasie");
-      // The first lines of a stack trace name the syntax or load error.
-      const detail = failed.stderr?.split("\n").find((line) => /Error/.test(line));
-      throw new Error(detail ?? failed.message.slice(0, 300));
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const text = await runIsolated(buildProgram(shared, checker, input), timeoutMs);
+    return JSON.parse(text) as CheckReport;
   };
 }

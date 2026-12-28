@@ -26,12 +26,15 @@ COPY --from=build /app/dist/src ./dist/src
 # The browser library of the table, served as /vendor/pixi.js. Only this file of the
 # package is needed, so it stays a development dependency.
 COPY --from=build /app/node_modules/pixi.js/dist/pixi.min.mjs ./node_modules/pixi.js/dist/pixi.min.mjs
+# The classic build, put inside the sandboxed table pages of games with their own drawing.
+COPY --from=build /app/node_modules/pixi.js/dist/pixi.min.js ./node_modules/pixi.js/dist/pixi.min.js
 # Command line tools, e.g. to generate a game from a card with a chosen provider.
 COPY --from=build /app/dist/scripts ./dist/scripts
 # The type gate checks generated rules against this source file, and the generator
 # sends it to the model as the contract.
 COPY src/core/types.ts ./src/core/types.ts
 COPY web ./web
+COPY screen ./screen
 COPY elicit ./elicit
 COPY prompts ./prompts
 USER 1000:100
