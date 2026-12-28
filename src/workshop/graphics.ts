@@ -25,6 +25,17 @@ const __stub = () => new Proxy(function () {}, {
   get: (t, k) => k === Symbol.toPrimitive ? () => 10 : k === Symbol.iterator ? function* () {} : k === "then" ? undefined : __stub(),
   set: () => true, apply: () => __stub(), construct: () => __stub(),
 });
+// Moves that lead to the very same position are one choice, as in the table itself.
+function __distinct(g, s, me, list) {
+  const found = new Map();
+  for (const m of list) {
+    const copy = kopia(s);
+    try { g.zrob(copy, { [me]: m }, losZ(1)); } catch { return list; }
+    const after = JSON.stringify(copy);
+    if (!found.has(after)) found.set(after, m);
+  }
+  return [...found.values()];
+}
 function __probe(g, view, art) {
   const samples = [], problems = new Set();
   let clickable = 0, offered = 0, drawn = 0;
@@ -41,17 +52,28 @@ function __probe(g, view, art) {
           const k = {
             PIXI: __stub(), stage: __stub(), width: seed % 2 ? 1346 : 1900, height: seed % 2 ? 620 : 900, view: seen, me, numbers: s.liczby, round: s.runda, accent: "#7debff",
             players: s.strona.map((_, p) => ({ seat: p, name: "G" + p, side: seen.strona ? seen.strona[p] : "?", sideName: "x", color: "#ffffff", isMe: p === me, toMove: toMove.includes(p) })),
-            moves, moveName: (m) => names(g.nazwij ? g.nazwij(s, me, m) : ""),
+            moves, moveName: (m) => names(g.nazwij ? g.nazwij(s, me, m) : ""), narrowing: false, picked: [], confirm: () => {},
             add: (o) => o, group: () => __stub(), rect: () => __stub(), circle: () => __stub(), poly: () => __stub(), line: () => __stub(), hex: () => __stub(), text: () => __stub(),
             hexPoints: (cx, cy, r, flat) => Array.from({ length: 6 }, (_, i) => (Math.PI / 3) * i + (flat ? 0 : -Math.PI / 2)).flatMap((a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)]),
             axial: (q, r, size) => ({ x: size * Math.sqrt(3) * (q + r / 2), y: size * 1.5 * r }),
             hasArt: (key) => art.includes(key),
             art: (key) => { if (!art.includes(key)) problems.add("brak obrazka o nazwie " + key); return __stub(); },
             key: (o) => o,
-            click: (o, list) => { const wanted = (Array.isArray(list) ? list : [list]).filter((m) => moves.includes(m)); clickable += wanted.length; if (!wanted.length && list && [].concat(list).length) problems.add("k.click dostaje ruchy, których nie ma w k.moves (trzeba podać te same obiekty, nie kopie)"); return wanted.length > 0; },
+            click: (o, list, how) => { const wanted = (Array.isArray(list) ? list : [list]).filter((m) => k.moves.includes(m)); clickable += wanted.length; if (!wanted.length && list && [].concat(list).length) problems.add("k.click dostaje ruchy, których nie ma w k.moves (trzeba podać te same obiekty, nie kopie)"); if (wanted.length > 1) groups.push(wanted); if (k.narrowing && wanted.length && (wanted.length < k.moves.length || how?.id !== undefined)) told = true; return wanted.length > 0; },
           };
           offered += moves.length;
+          const groups = [];
+          let told = false;
           try { view.draw(k); drawn++; } catch (e) { problems.add("draw() rzuca błąd: " + e.message); }
+          // A click with several different moves: the drawing must be able to tell them apart.
+          const several = g.kto(s).length > 1 ? null : groups.map((list) => __distinct(g, s, me, list)).find((list) => list.length > 1);
+          if (several) {
+            k.narrowing = true;
+            k.moves = several;
+            k.confirm = () => { told = true; };
+            try { view.draw(k); } catch (e) { problems.add("draw() w trybie wyboru rzuca błąd: " + e.message); }
+            if (!told) problems.add("w trybie wyboru (k.narrowing) nic nie rozróżnia ruchów, np. " + several.slice(0, 3).map(k.moveName).join(" / ") + ": przypnij je do kart, pól po drodze albo innych rzeczy, które je różnią");
+          }
         }
       }
       const moves = {};
