@@ -111,6 +111,107 @@ function orderForm({ features, relations, lengths, maxWorld }) {
   return { nodes, read };
 }
 
+/** The sections of a rule card by heading, and the text before the first one. */
+function sections(card) {
+  const [head, ...rest] = card.replace(/<!--[\s\S]*?-->/g, "").split("\n## ");
+  const [title, ...intro] = head.split("\n");
+  return { title: title.replace(/^#\s*/, ""), intro: intro.join("\n").trim(), ...Object.fromEntries(rest.map((part) => [part.split("\n")[0].trim(), part.slice(part.indexOf("\n") + 1)])) };
+}
+
+/** `- from -> to: what happens` lines of the card, drawn as boxes and arrows. */
+function diagram(text) {
+  const edges = [...text.matchAll(/^- *(.+?) *(?:->|→) *([^:]+?) *: *(.+)$/gm)].map((m) => ({ from: m[1].replace(/`/g, ""), to: m[2].replace(/`/g, ""), label: m[3].replace(/`/g, "") }));
+  if (!edges.length) return null;
+  const names = [...new Set(edges.flatMap((e) => [e.from, e.to]))];
+  // A box goes one row below the lowest box that feeds it. The arrows that close a loop,
+  // found by walking from the sources, do not count.
+  const seen = new Map();
+  const loops = new Set();
+  const walk = (n) => {
+    seen.set(n, "open");
+    for (const e of edges.filter((x) => x.from === n)) {
+      if (seen.get(e.to) === "open") loops.add(e);
+      else if (!seen.has(e.to)) walk(e.to);
+    }
+    seen.set(n, "done");
+  };
+  const sources = names.filter((n) => !edges.some((e) => e.to === n));
+  for (const n of [...sources, ...names]) if (!seen.has(n)) walk(n);
+  const down = edges.filter((e) => !loops.has(e));
+  const depth = new Map(names.map((n) => [n, 0]));
+  for (let pass = 0; pass < names.length; pass++) {
+    for (const e of down) depth.set(e.to, Math.max(depth.get(e.to), depth.get(e.from) + 1));
+  }
+  // A source sits just above what it feeds, not at the very top.
+  for (const n of sources) depth.set(n, Math.max(0, Math.min(...down.filter((e) => e.from === n).map((e) => depth.get(e.to))) - 1) || 0);
+  const rows = [];
+  for (const n of names) (rows[depth.get(n)] ??= []).push(n);
+  const filled = rows.filter(Boolean);
+  const W = 640, BOX = 150, ROW = 120;
+  const at = new Map();
+  filled.forEach((row, r) => row.forEach((n, i) => at.set(n, { x: ((i + 0.5) * W) / row.length + (row.length === 1 && r % 2 ? 60 : 0), y: 30 + r * ROW })));
+  const NS = "http://www.w3.org/2000/svg";
+  const make = (tag, attributes, text) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+    if (text) node.textContent = text;
+    return node;
+  };
+  const svg = make("svg", { viewBox: `0 -30 ${W} ${60 + (filled.length - 1) * ROW + 30}`, width: "100%", role: "img", "aria-label": "Co napędza co w grze" });
+  const marker = make("marker", { id: "grot", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" });
+  marker.append(make("path", { d: "M0 0L10 5L0 10z", fill: "currentColor" }));
+  svg.append(marker);
+  const labels = [];
+  edges.forEach((e, i) => {
+    const a = at.get(e.from), b = at.get(e.to);
+    const up = b.y <= a.y;
+    // Arrows that go back up, or pass a row, bend to the side so as not to run through boxes.
+    const far = up || b.y - a.y > ROW;
+    const bend = far ? (a.x + b.x <= W ? -110 : 110) : i % 2 ? 18 : -18;
+    const start = { x: a.x, y: a.y + (up ? -18 : 18) }, end = { x: b.x, y: b.y + (b.y === a.y ? -18 : up ? 18 : -18) };
+    const mid = { x: (start.x + end.x) / 2 + bend, y: (start.y + end.y) / 2 - (b.y === a.y ? 40 : 0) };
+    svg.append(make("path", { d: `M${start.x} ${start.y} Q${mid.x} ${mid.y} ${end.x} ${end.y}`, fill: "none", stroke: "currentColor", "stroke-width": "1.5", "marker-end": "url(#grot)" }));
+    labels.push({ x: Math.min(W - 70, Math.max(70, (start.x + end.x) / 2 + bend / 2)), y: (start.y + end.y) / 2 - (b.y === a.y ? 22 : 0), text: e.label });
+  });
+  labels.sort((p, q) => p.y - q.y);
+  // Labels that would cover each other are pushed apart.
+  for (let i = 1; i < labels.length; i++) {
+    for (let k = 0; k < i; k++) if (Math.abs(labels[i].x - labels[k].x) < 130 && Math.abs(labels[i].y - labels[k].y) < 17) labels[i].y = labels[k].y + 17;
+  }
+  for (const [n, p] of at) {
+    svg.append(make("rect", { x: p.x - BOX / 2, y: p.y - 18, width: BOX, height: 36, rx: 9, class: "node" }));
+    svg.append(make("text", { x: p.x, y: p.y + 5, "text-anchor": "middle", "font-size": "15", "font-weight": "700", fill: "currentColor" }, n));
+  }
+  // Last, so that no box covers what an arrow says.
+  for (const l of labels) svg.append(make("text", { x: l.x, y: l.y + 4, "text-anchor": "middle", "font-size": "13", class: "edge" }, l.text));
+  return svg;
+}
+
+/** The card as a person reads it: the short version, the picture, then the rules. */
+function cardView(card) {
+  const part = sections(card);
+  const numbers = Object.fromEntries([...(part.Liczby ?? "").matchAll(/^\| `([a-z0-9_]+)` \| ([^|]+) \|/gm)].map((m) => [m[1], m[2].trim()]));
+  // Names of numbers become their values; rule ids and markup go away.
+  const plain = (text) => text.replace(/^### `[a-z0-9_]+` (.+?)(?: \([^)]*\))?$/gm, "### $1").replace(/`([a-z0-9_]+)`/g, (all, key) => numbers[key] ?? key).replace(/`/g, "");
+  const block = (name, title) => (part[name] ? [el("h3", {}, title), markdown(plain(part[name]))] : []);
+  const picture = part.Schemat ? diagram(part.Schemat) : null;
+  const sides = [...(part.Strony ?? "").matchAll(/^\|(.+)\|$/gm)].map((m) => m[1].split("|").map((c) => c.trim())).filter((c) => /^[a-z]/.test(c[0]));
+  return el(
+    "section",
+    {},
+    el("h2", {}, part.title),
+    markdown(plain(part.intro)),
+    ...block("W skrócie", "W skrócie"),
+    ...(picture ? [el("h3", {}, "Co napędza co"), picture] : []),
+    ...(sides.length ? [el("h3", {}, "Kto z kim"), el("ul", {}, ...sides.map((c) => el("li", {}, `${plain(c[0])} (${plain(c[1])}): wygrywa, gdy ${plain(c[5] ?? "")}`)))] : []),
+    ...block("Przebieg", "Tura krok po kroku"),
+    ...block("Zasady", "Zasady"),
+    ...block("Koniec i punkty", "Koniec gry i punkty"),
+    ...block("Założenia", "Co przyjąłem za Ciebie"),
+    el("details", {}, el("summary", {}, "Liczby i szczegóły dla silnika"), ...["Liczby", "Stan gry", "Ruchy"].flatMap((n) => (part[n] ? [el("h3", {}, n), markdown(part[n])] : []))),
+  );
+}
+
 /** The part of Markdown a rule card uses: headings, tables, lists and paragraphs. */
 function markdown(text) {
   const out = el("div");
@@ -206,7 +307,7 @@ async function jobPage(current, id) {
       ...(job.result ? [resultView(job)] : []),
       ...actions,
       ...(job.log.length ? [el("details", { open: job.busy }, el("summary", {}, "Przebieg"), el("ul", {}, ...job.log.map((l) => el("li", {}, l))))] : []),
-      ...(job.card ? [el("section", {}, markdown(job.card))] : []),
+      ...(job.card ? [cardView(job.card)] : []),
       el("p", { className: "detail" }, `Wywołania modelu: ${job.tokens.calls}.`),
     );
     if (job.busy) setTimeout(poll, POLL_MS);
