@@ -304,21 +304,29 @@ async function loop(current) {
   }
 }
 
+/** Time a comparison may take; a heavy game is judged from fewer, shallower games. */
+const COMPARE_MS = 60_000;
+
 async function compare(out) {
-  const N = 40;
   const changed = Object.keys(change.liczby).length + Object.keys(change.bez).length > 0;
   if (WIDOK.bot) return compareOwn(out, changed);
   const results = [[], []];
-  const progress = el("p", {});
+  const progress = el("p", {}, "Boty grają…");
   out.replaceChildren(progress);
-  for (let i = 0; i < N; i++) {
+  await wait(20);
+  const begun = Date.now();
+  let playouts = 50;
+  for (let i = 0; i < 40 && (i < 2 || Date.now() - begun < COMPARE_MS); i++) {
     for (let w = 0; w < (changed ? 2 : 1); w++) {
-      results[w].push(partia(gra, { gracze: players, ...(w ? change : {}), boty: () => 50 }, i + 1));
+      results[w].push(partia(gra, { gracze: players, ...(w ? change : {}), boty: () => playouts }, i + 1));
       await wait(0);
     }
-    progress.textContent = `Boty grają: ${i + 1} z ${N}`;
+    // The first pair tells how heavy the game is.
+    if (i === 0 && Date.now() - begun > 4000) playouts = Date.now() - begun > 12000 ? 6 : 15;
+    progress.textContent = `Boty grają: ${i + 1} partii, ${Math.round((Date.now() - begun) / 1000)} s`;
     if (!out.isConnected) return;
   }
+  const N = results[0].length;
   const A = zbierz(results[0]);
   const B = changed ? zbierz(results[1], Object.keys(A.strony)) : null;
   const pct = (x) => (x == null ? "–" : Math.round(x * 100) + "%");
@@ -327,9 +335,10 @@ async function compare(out) {
   if (A.strony.sam) A.miejsca.forEach((v, g) => rows.push([`wygrywa miejsce ${g + 1}`, pct(v), B && pct(B.miejsca[g])]));
   rows.push(["koniec w rundzie", A.rundy, B && B.rundy], ["wszystko jedno, co zrobisz", pct(A.obojetne), B && pct(B.obojetne)]);
   const line = (tag, cells) => el("tr", {}, ...cells.map((c) => el(tag, {}, String(c ?? "–"))));
+  const few = N < 20 ? " To bardzo mało partii: traktuj wynik tylko jako wskazówkę." : "";
   out.replaceChildren(
     el("table", {}, line("th", [`${N} partii`, "karta", ...(B ? ["po zmianie"] : [])]), ...rows.map((r) => line("td", B ? r : r.slice(0, 2)))),
-    el("p", {}, "Różnice poniżej 20 punktów procentowych mogą być przypadkiem. Boty nie rozmawiają i nie blefują."),
+    el("p", {}, `Różnice poniżej 20 punktów procentowych mogą być przypadkiem.${few} Boty nie rozmawiają i nie blefują.`),
   );
 }
 
