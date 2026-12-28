@@ -27,7 +27,31 @@ const words = (t) => String(t).replace(/@(\d)/g, (_, g) => name(+g));
 const moveName = (m) => words(gra.nazwij ? gra.nazwij(state, me, m) : JSON.stringify(m));
 const sideName = (s) => (gra.nazwy || {})[s] || s;
 /** A drawing module may bring its own player for a game the searching bot cannot play. */
-const botMove = (s, g, random) => (WIDOK.bot ? WIDOK.bot(gra, s, g, random) : mysl(gra, s, g, 150, random).ruch);
+let ownBroken = false;
+const hasOwn = () => Boolean(WIDOK.bot) && !ownBroken;
+/** The game's own player, held to the legal moves. */
+function ownMove(s, g, random) {
+  const move = WIDOK.bot(gra, s, g, random);
+  const chosen = JSON.stringify(move);
+  if (!gra.ruchy(s, g).some((m) => JSON.stringify(m) === chosen)) throw new Error("the game's own player chose an illegal move");
+  return move;
+}
+/** Its player is written for one version of the rules: after a change the searching bot takes over. */
+function dropOwn(error) {
+  console.warn(error);
+  ownBroken = true;
+  $("#warn").textContent = "Bot tej gry nie pasuje do jej zasad, gra za niego bot ogólny.";
+}
+function botMove(s, g, random) {
+  if (hasOwn()) {
+    try {
+      return ownMove(s, g, random);
+    } catch (error) {
+      dropOwn(error);
+    }
+  }
+  return mysl(gra, s, g, 150, random).ruch;
+}
 
 /** One whole game played by the game's own player. */
 function ownGame(options, i) {
@@ -35,7 +59,7 @@ function ownGame(options, i) {
   const s = nowa(gra, options, r);
   const bots = losZ(i * 7 + 13);
   let steps = 0;
-  while (!gra.koniec(s) && steps++ < 1500) gra.zrob(s, Object.fromEntries(gra.kto(s).map((g) => [g, WIDOK.bot(gra, s, g, bots)])), r);
+  while (!gra.koniec(s) && steps++ < 1500) gra.zrob(s, Object.fromEntries(gra.kto(s).map((g) => [g, ownMove(s, g, bots)])), r);
   return { w: gra.koniec(s), runda: s.runda, strona: s.strona };
 }
 
@@ -378,7 +402,13 @@ const COMPARE_MS = 60_000;
 
 async function compare(out) {
   const changed = Object.keys(change.liczby).length + Object.keys(change.bez).length > 0;
-  if (WIDOK.bot) return compareOwn(out, changed);
+  if (hasOwn()) {
+    try {
+      return await compareOwn(out, changed);
+    } catch (error) {
+      dropOwn(error);
+    }
+  }
   const results = [[], []];
   const progress = el("p", {}, "Boty grają…");
   out.replaceChildren(progress);
