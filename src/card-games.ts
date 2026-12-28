@@ -114,8 +114,12 @@ export class CardGames {
         PIXI: () => inline(read(PIXI_SCRIPT)),
         KIT: () => inline(read(join(SCREEN_DIR, "kit.js"))),
         ART: () => JSON.stringify(readArt(folder)).replace(/</g, "\\u003c"),
-        WIDOK: () =>
-          inline(`(() => { ${module_(join(folder, "widok.js")).replace(/^export default /m, "const module_ = ")};\nreturn module_({ PIXI }); })()`),
+        WIDOK: () => {
+          const drawing = `(() => { ${module_(join(folder, "widok.js")).replace(/^export default /m, "const module_ = ")};\nreturn module_({ PIXI }); })()`;
+          // A game the searching bot cannot play brings its own player in bot.js; redrawing keeps it.
+          const bot = join(folder, "bot.js");
+          return inline(existsSync(bot) ? `Object.assign(${drawing}, { bot: (() => { ${module_(bot).replace(/^export default /m, "const player_ = ")};\nreturn player_; })() })` : drawing);
+        },
       });
     }
     const template = read(existsSync(whole) ? whole : join(SCREEN_DIR, "shell.html"));
