@@ -8,3 +8,5 @@ Uwaga o ukrytych polach, ważniejsza niż umowa: gdy przykład oczekuje `"(ukryt
 Wejście: JSON z `card` i `examples`. Gdy jest `previousReplyRejected`, popraw ten błąd.
 
 Odpowiedz tylko jednym obiektem JSON: `{"source": "<cały plik gra.mjs>"}`.
+
+Gdy liczba wybiera wariant (np. kształt mapy), dodaj obok `liczby` pole `opcje: { klucz: ["nazwa dla 0", "nazwa dla 1"] }`: stół pokaże listę nazw zamiast pola na liczbę.

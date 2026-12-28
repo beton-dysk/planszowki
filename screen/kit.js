@@ -19,6 +19,8 @@ let players = Math.min(gra.gracze[1], Math.max(gra.gracze[0], 4));
 let me = 0;
 let change = { liczby: {}, bez: {} };
 let state, rng, botRng, run = 0, resolve = null, news = [], side = "", app, textures = {}, seen = new Map(), moving = [];
+/** Set while the player is telling apart several moves aimed at the same thing. */
+let narrow = null;
 
 const name = (g) => (g === me ? "Ty" : NAMES[g]);
 const words = (t) => String(t).replace(/@(\d)/g, (_, g) => name(+g));
@@ -103,6 +105,12 @@ function makeKit(view, moves, bound) {
     })),
     moves,
     moveName,
+    narrowing: Boolean(narrow),
+    picked: narrow ? [...narrow.picked] : [],
+    /** A button for one move while telling moves apart: the chosen things match it exactly. */
+    confirm: (move) => {
+      if (narrow && moves.includes(move)) bound.confirm.push(move);
+    },
     add,
     group: (x = 0, y = 0, parent) => {
       const c = add(new PIXI.Container(), parent);
@@ -167,39 +175,83 @@ function makeKit(view, moves, bound) {
       bound.keys.set(key, now);
       return object;
     },
-    /** Makes an object perform a move (or offers a choice among several). */
+    /**
+     * Makes an object perform a move. With several moves the kit draws the table again with
+     * only those, so that the player can tell them apart by clicking on the board. While it
+     * does, an object is a choice only if it stands for some of the moves, not all of them.
+     */
     click: (object, list, options = {}) => {
       const wanted = (Array.isArray(list) ? list : [list]).filter((m) => moves.includes(m));
       if (!wanted.length) return false;
-      wanted.forEach((m) => bound.moves.add(m));
+      // One of two identical cards may narrow nothing and still be a step of the choice.
+      const tells = !narrow || wanted.length < moves.length || (options.id !== undefined && !narrow.picked.includes(options.id));
+      if (tells) {
+        wanted.forEach((m) => bound.moves.add(m));
+        if (narrow) bound.narrows++;
+      }
       object.eventMode = "static";
       object.cursor = "pointer";
       object.on("pointerover", () => (object.alpha = 0.8));
       object.on("pointerout", () => (object.alpha = 1));
-      object.on("pointertap", (event) => pick(wanted, event.client.x, event.client.y));
-      if (options.outline !== false) bound.outlines.push(object);
+      // A click on what does not tell them apart gives up the choice.
+      object.on("pointertap", (event) => (tells ? pick(wanted, event.client.x, event.client.y, options.id) : cancel()));
+      if (tells && options.outline !== false) bound.outlines.push(object);
       return true;
     },
   };
   return { kit, root, add };
 }
 
-function pick(list, x, y) {
+/** Moves that lead to the very same position need no question: keep one of each. */
+function distinct(list) {
+  if (list.length < 2 || gra.kto(state).length > 1) return list;
+  const found = new Map();
+  for (const m of list) {
+    try {
+      const copy = kopia(state);
+      gra.zrob(copy, { [me]: m }, losZ(1));
+      const after = JSON.stringify(copy);
+      if (!found.has(after)) found.set(after, m);
+    } catch (error) {
+      console.warn("distinct", error);
+      return list;
+    }
+  }
+  return [...found.values()];
+}
+
+function menuOf(list, x, y) {
   const menu = $("#menu");
-  menu.style.display = "none";
-  if (list.length === 1) return choose(list[0]);
-  menu.replaceChildren(...list.map((m) => el("button", { onclick: () => (menu.style.display = "none", choose(m)) }, moveName(m))), el("button", { onclick: () => (menu.style.display = "none") }, "anuluj"));
+  menu.replaceChildren(...list.map((m) => el("button", { onclick: () => (menu.style.display = "none", choose(m)) }, moveName(m))), el("button", { onclick: () => (menu.style.display = "none", cancel()) }, "anuluj"));
   menu.style.display = "block";
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px";
   menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
 }
 
+function pick(list, x, y, id) {
+  $("#menu").style.display = "none";
+  const left = distinct(list);
+  if (left.length === 1) return choose(left[0]);
+  narrow = { moves: left, picked: [...(narrow?.picked ?? []), ...(id ? [id] : [])], at: { x, y } };
+  // Drawing destroys the object being clicked: let the click finish first.
+  setTimeout(draw);
+}
+
+function cancel() {
+  if (!narrow) return;
+  narrow = null;
+  setTimeout(draw);
+}
+
 function choose(move) {
   const done = resolve;
   resolve = null;
+  narrow = null;
   $("#menu").style.display = "none";
   done?.(move);
 }
+
+addEventListener("keydown", (event) => event.key === "Escape" && cancel());
 
 function fallback(error) {
   const box = $("#broken");
@@ -214,8 +266,9 @@ function fallback(error) {
 function draw() {
   const winners = gra.koniec(state);
   const mine = resolve !== null;
-  const moves = mine ? gra.ruchy(state, me) : [];
-  const bound = { moves: new Set(), outlines: [], keys: new Map() };
+  if (!mine) narrow = null;
+  const moves = narrow ? narrow.moves : mine ? gra.ruchy(state, me) : [];
+  const bound = { moves: new Set(), outlines: [], keys: new Map(), confirm: [], narrows: 0 };
   app.stage.removeChildren().forEach((c) => c.destroy({ children: true }));
   moving = [];
   $("#broken").style.display = "none";
@@ -233,16 +286,28 @@ function draw() {
     bound.moves.clear();
     fallback(error);
   }
+  // A drawing that cannot tell these moves apart on the board: list them after all.
+  if (narrow && !bound.narrows && !bound.confirm.length) {
+    const { moves: left, at } = narrow;
+    narrow = null;
+    draw();
+    return menuOf(left, at.x, at.y);
+  }
   const status = $("#status");
   status.className = mine ? "mine" : "";
   status.textContent = winners
     ? winners[me] >= 1 ? "Wygrywasz!" : winners[me] > 0 ? "Dzielisz wygraną" : "Przegrywasz"
-    : mine ? (gra.kto(state).length > 1 ? "Wszyscy wybierają naraz. Twój wybór" : "Twój ruch") : `${name(gra.kto(state)[0])} myśli…`;
+    : mine ? (narrow ? "Wskaż dokładniej na planszy" : gra.kto(state).length > 1 ? "Wszyscy wybierają naraz. Twój wybór" : "Twój ruch") : `${name(gra.kto(state)[0])} myśli…`;
   const rest = moves.filter((m) => !bound.moves.has(m));
   const tray = $("#tray");
   if (winners) {
     const who = winners.flatMap((w, g) => (w > 0 ? [name(g)] : []));
     tray.replaceChildren(el("b", {}, who.length ? `Wygrywa: ${who.join(", ")}` : "Nikt nie wygrywa"), el("button", { className: "go", onclick: start }, "Jeszcze raz"));
+  } else if (narrow) {
+    tray.replaceChildren(
+      ...[...new Set([...bound.confirm, ...rest])].map((m) => el("button", { className: "go", onclick: () => choose(m) }, moveName(m))),
+      el("button", { onclick: cancel }, "cofnij wybór"),
+    );
   } else if (rest.length) {
     tray.replaceChildren(...rest.map((m) => el("button", { onclick: () => choose(m) }, moveName(m))));
   } else tray.replaceChildren(el("span", {}, mine ? "Kliknij na planszy." : ""));
@@ -271,6 +336,7 @@ function start() {
   news = [];
   seen = new Map();
   resolve = null;
+  narrow = null;
   loop(run);
 }
 
@@ -402,12 +468,17 @@ function panel(which, refresh) {
       el("label", {}, "Graczy", select(Array.from({ length: max - min + 1 }, (_, i) => [min + i, String(min + i)]), players, (v) => ((players = v), (me = Math.min(me, v - 1)), start(), panel("change", true)))),
       el("h2", {}, "Liczby"),
       ...Object.entries(gra.liczby).map(([key, value]) => {
+        const set = (v) => {
+          if (v === value) delete change.liczby[key];
+          else change.liczby[key] = v;
+        };
+        // A number that picks a variant is shown as the names of the variants.
+        const names = gra.opcje?.[key];
+        if (names) return el("label", {}, OP[ID].liczby[key] || key, select(names.map((t, i) => [i, t]), change.liczby[key] ?? value, set));
         const input = el("input", { type: "number", step: "any", value: change.liczby[key] ?? value });
         input.onchange = () => {
           const v = +input.value;
-          if (input.value === "" || !Number.isFinite(v)) return;
-          if (v === value) delete change.liczby[key];
-          else change.liczby[key] = v;
+          if (input.value !== "" && Number.isFinite(v)) set(v);
         };
         return el("label", {}, OP[ID].liczby[key] || key, input);
       }),

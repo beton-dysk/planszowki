@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fakeProvider } from "../src/llm/provider.js";
 import { buildProgram, skillChecker, type CheckReport } from "../src/workshop/check.js";
+import { skillPainter } from "../src/workshop/graphics.js";
 import { MAX_REPAIRS, Workshop, type Job } from "../src/workshop/workshop.js";
 
 const CARD = "# Noc\n\n## Strony\n\n## Zasady\n\n### `krok` Krok (x)\n\n## Liczby\n\n## Koniec i punkty\n";
@@ -82,3 +83,24 @@ test("a screen block of the wrong shape counts as a mistake", async (t) => {
   const good = await check({ engine: open("{ kol: 1, pola: [{ n: 0, znaki: [] }] }"), card: "", examples: [] });
   assert.deepEqual(good.umowa, []);
 });
+
+test("a drawing has to let the player tell apart moves aimed at the same thing", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "paint-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "scripts"));
+  writeFileSync(
+    join(dir, "scripts", "wspolne.mjs"),
+    "export const losZ = () => ({ jeden: (a) => a[0] });\nexport const nowa = (g) => g.start();\nexport const otworz = (m) => m;\nexport const kopia = (x) => JSON.parse(JSON.stringify(x));\n",
+  );
+  // Two ways into the same ruins: give up the oar or the coin.
+  const engine = `export default {
+    gracze: [2, 2], start: () => ({ strona: ["sam", "sam"], n: 0 }), koniec: (s) => (s.n > 20 ? [1, 0] : null), kto: () => [0],
+    widzi: (s) => s, ruchy: () => [{ oddaj: "wiosło" }, { oddaj: "moneta" }], zrob: (s, m) => { s.n++; s.ostatnio = m[0].oddaj; } };`;
+  const drawing = (cards: string) => `export default () => ({ draw(k) { k.click({}, k.moves); ${cards} } });`;
+  const paint = skillPainter(dir);
+  const blind = await paint({ engine, widok: drawing("") });
+  assert.match(blind.problems.join(" "), /nic nie rozróżnia/);
+  const telling = await paint({ engine, widok: drawing("if (k.narrowing) for (const m of k.moves) k.click({}, [m]);") });
+  assert.deepEqual(telling.problems, []);
+});
+
