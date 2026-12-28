@@ -26,7 +26,7 @@ function setup(t: { after(fn: () => void): void }, scores: number[]) {
     mkdirSync(join(dir, "skill", file, ".."), { recursive: true });
     writeFileSync(join(dir, "skill", file), "x");
   }
-  const workshop = new Workshop({ dataDir: dir, check: async () => report(scores.shift() ?? 0), save: () => {} });
+  const workshop = new Workshop({ dataDir: dir, check: async () => report(scores.shift() ?? 0), paint: async () => ({ samples: [], problems: [] }), save: () => {} });
   const job: Job = { id: "1", createdAt: "", updatedAt: "", brief: null, description: "gra", game: "w-1", card: null, phase: "new", log: [], result: null, error: null, tokens: { calls: 0, inputTokens: 0, outputTokens: 0 } };
   const provider = fakeProvider((system) => {
     if (system.startsWith("Jesteś projektantem")) return JSON.stringify({ card: CARD });

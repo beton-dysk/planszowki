@@ -5,9 +5,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import { describeBrief, type Brief } from "../elicit/brief.js";
 import { LlmError, type Provider } from "../llm/provider.js";
+import { ART_NAME, MAX_SVG, readArt } from "../card-games.js";
 import type { CheckInput, Checker, CheckReport } from "./check.js";
+import type { Painter } from "./graphics.js";
 
 export const MAX_REPAIRS = 6;
+export const MAX_DRAWING_REPAIRS = 3;
 
 export interface Example {
   id: string;
@@ -46,6 +49,8 @@ export interface Job {
   error: string | null;
   tokens: { calls: number; inputTokens: number; outputTokens: number };
 }
+
+type Task = "card" | "examples" | "engine" | "fix" | "widok";
 
 const WEIGHTS: Record<string, number> = { blokuje: 3, zmienia_wynik: 2, drobne: 1 };
 const KINDS = ["umowa", "ruchy", "skutek", "punktacja", "koniec", "wiedza"];
@@ -144,9 +149,29 @@ export function outcome(report: CheckReport, repairs: number, changedExamples: s
   };
 }
 
+export interface Picture {
+  widok: string;
+  grafika: Record<string, string>;
+}
+
+export function expectPicture(value: unknown): Picture {
+  const widok = isObject(value) && typeof value.widok === "string" ? value.widok : fail("expected widok");
+  if (!/^export default /m.test(widok)) fail("the module needs `export default`");
+  const art = (value as Record<string, unknown>).grafika ?? {};
+  if (!isObject(art)) fail("grafika: expected an object of SVG strings");
+  const grafika = art as Record<string, unknown>;
+  for (const [name, svg] of Object.entries(grafika)) {
+    if (!ART_NAME.test(name) || typeof svg !== "string" || !svg.trimStart().startsWith("<svg") || svg.length > MAX_SVG) {
+      fail(`grafika.${name}: expected a short SVG with a name of small letters`);
+    }
+  }
+  return { widok, grafika: grafika as Record<string, string> };
+}
+
 export interface WorkshopOptions {
   dataDir: string;
   check: Checker;
+  paint: Painter;
   /** Saves the job after every step, so the page can follow. */
   save: (job: Job) => void;
 }
@@ -166,19 +191,20 @@ export class Workshop {
     return readFileSync(join(this.#options.dataDir, "skill", ...path), "utf8");
   }
 
-  #system(name: "card" | "examples" | "engine" | "fix", brief: Brief | null): string {
+  #system(name: Task, brief: Brief | null): string {
     // Resolved from dist/src/workshop/.
     const own = readFileSync(new URL(`../../../prompts/${name}.md`, import.meta.url), "utf8");
     const sample = sampleFor(brief);
     const file = (f: string): string => `\n\n--- ${f} (wzór: ${sample}) ---\n${this.#read("assets", "gry", sample, f)}`;
     const doc = (...path: string[]): string => `\n\n--- ${path.at(-1)} ---\n${this.#read(...path)}`;
+    if (name === "widok") return own;
     if (name === "card") return own + doc("SKILL.md") + doc("references", "strony.md") + file("karta.md");
     const contract = doc("references", "umowa.md");
     if (name === "examples") return own + contract + file("karta.md") + file("przyklady.json");
     return own + contract + file("karta.md") + file("gra.mjs");
   }
 
-  async #ask<T>(job: Job, provider: Provider, name: "card" | "examples" | "engine" | "fix", input: object, expect: (v: unknown) => T): Promise<T> {
+  async #ask<T>(job: Job, provider: Provider, name: Task, input: object, expect: (v: unknown) => T): Promise<T> {
     const request = { system: this.#system(name, job.brief), purpose: `workshop-${name}`, expect };
     const spend = (usage: { inputTokens: number; outputTokens: number }): void => {
       job.tokens.calls += 1;
@@ -242,6 +268,36 @@ export class Workshop {
     job.phase = "card";
     job.result = null;
     this.#note(job, "Karta gotowa. Przeczytaj ją i popraw albo kliknij „Dalej”.");
+  }
+
+  /** Draws the game, or draws it again with what the user did not like. */
+  async drawGame(job: Job, provider: Provider, correction?: string): Promise<void> {
+    const folder = this.folder(job);
+    const engine = existsSync(join(folder, "gra.mjs")) ? readFileSync(join(folder, "gra.mjs"), "utf8") : fail("no engine");
+    const before = existsSync(join(folder, "widok.js")) ? readFileSync(join(folder, "widok.js"), "utf8") : null;
+    const art: Record<string, string> = readArt(folder);
+    this.#note(job, correction ? "Poprawiam grafikę…" : "Rysuję planszę i obrazki. To trwa kilka minut…");
+    const { samples } = await this.#options.paint({ engine });
+    const input = {
+      card: job.card,
+      engine,
+      samples,
+      ...(before ? { widok: before, art: Object.keys(art) } : {}),
+      ...(correction ? { correction } : {}),
+    };
+    let picture = await this.#ask(job, provider, "widok", input, expectPicture);
+    let problems: string[] = [];
+    for (let attempt = 0; ; attempt++) {
+      Object.assign(art, picture.grafika);
+      ({ problems } = await this.#options.paint({ engine, widok: picture.widok, art: Object.keys(art) }));
+      if (!problems.length || attempt >= MAX_DRAWING_REPAIRS) break;
+      this.#note(job, `Próbne rysowanie: ${problems[0]!.slice(0, 160)}. Poprawka ${attempt + 1}.`);
+      picture = await this.#ask(job, provider, "widok", { ...input, widok: picture.widok, art: Object.keys(art), problems }, expectPicture);
+    }
+    this.#write(job, "widok.js", picture.widok);
+    mkdirSync(join(folder, "grafika"), { recursive: true });
+    for (const [name, svg] of Object.entries(picture.grafika)) writeFileSync(join(folder, "grafika", `${name}.svg`), svg);
+    this.#note(job, problems.length ? `Grafika zapisana, ale z błędem: ${problems[0]}` : "Grafika gotowa. Otwórz stół.");
   }
 
   /** Examples, engine, check and at most MAX_REPAIRS repairs. */

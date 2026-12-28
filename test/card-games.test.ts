@@ -61,3 +61,27 @@ test("a game with its own screen is served with the engine and the texts filled 
   assert.match(html, /OP=\{"noc":\{"opis":"x"\}\}/);
   assert.doesNotMatch(html, /import x/);
 });
+
+test("a game with a drawing gets the shared shell, PixiJS and its pictures", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "card-draw-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const scripts = join(dir, "skill", "scripts");
+  const game = join(dir, "gry", "noc");
+  mkdirSync(scripts, { recursive: true });
+  mkdirSync(join(game, "grafika"), { recursive: true });
+  writeFileSync(join(scripts, "stol.mjs"), 'process.stdout.write(`const $=1,OP={"noc":{}},esc=2;`);');
+  writeFileSync(join(scripts, "wspolne.mjs"), "export const otworz = (m) => m;\n");
+  writeFileSync(join(scripts, "miary.mjs"), "export const zbierz = 1;\n");
+  writeFileSync(join(game, "karta.md"), "# Noc\n");
+  writeFileSync(join(game, "gra.mjs"), "export default () => ({});\n");
+  writeFileSync(join(game, "widok.js"), "export default () => ({ draw() { return '</script>'; } });\n");
+  writeFileSync(join(game, "grafika", "kot.svg"), "<svg viewBox='0 0 64 64'></svg>");
+  const html = (await new CardGames(dir).page("noc"))!;
+  assert.match(html, /const WIDOK=\(\(\) => \{ const module_ = \(\) =>/);
+  assert.match(html, /"kot":"\\u003csvg/);
+  assert.match(html, /PIXI/);
+  assert.match(html, /function makeKit/);
+  assert.match(html, /return '<\\\/script>'/);
+  // Only the two script elements of the shell itself: nothing inserted may close them early.
+  assert.equal(html.match(/<\/script>/g)!.length, 2);
+});

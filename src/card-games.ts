@@ -9,6 +9,7 @@
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -16,9 +17,31 @@ const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 const escapeHtml = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
+// The sandbox is what keeps a page's code away from this site. 'unsafe-eval' (PixiJS builds
+// its shaders with it), data: images (the SVG art) and blob: workers add nothing to what an
+// inline script inside that sandbox can already do, and nothing opens the network.
 export const PAGE_POLICY =
-  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
-  "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com";
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; " +
+  "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
+  "img-src data: blob:; worker-src blob:";
+
+// Resolved from dist/src/.
+const SCREEN_DIR = fileURLToPath(new URL("../../screen", import.meta.url));
+const PIXI_SCRIPT = fileURLToPath(new URL("../../node_modules/pixi.js/dist/pixi.min.js", import.meta.url));
+
+export const ART_NAME = /^[a-z0-9_-]{1,40}$/;
+export const MAX_SVG = 300_000;
+
+/** The SVG files of a game, by name. */
+export function readArt(folder: string): Record<string, string> {
+  const dir = join(folder, "grafika");
+  if (!existsSync(dir)) return {};
+  return Object.fromEntries(
+    readdirSync(dir)
+      .filter((file) => file.endsWith(".svg") && ART_NAME.test(file.slice(0, -4)))
+      .map((file) => [file.slice(0, -4), readFileSync(join(dir, file), "utf8")]),
+  );
+}
 
 export interface CardGame {
   id: string;
@@ -53,8 +76,9 @@ export class CardGames {
   async page(id: string): Promise<string | null> {
     const folder = this.#folder(id);
     if (folder === null || !existsSync(this.#builder)) return null;
-    const own = join(folder, "ekran.html");
-    if (existsSync(own)) return this.#screen(id, folder, own);
+    if (existsSync(join(folder, "ekran.html")) || existsSync(join(folder, "widok.js"))) {
+      return this.#notes(id, await this.#screen(id, folder));
+    }
     // The builder only joins files into a page. It gets no environment, so no secrets.
     const { stdout } = await run(process.execPath, [this.#builder, folder], {
       env: {},
@@ -65,23 +89,42 @@ export class CardGames {
   }
 
   /**
-   * A game may bring its own screen: a page with a KOD comment for the code and an OPISY one
-   * for the texts of the card, filled the way the skill's builder fills its table. The
-   * texts are taken from that table, so the screen needs no card parser of its own.
+   * A game may bring its own screen. `widok.js` draws the board with PixiJS inside the
+   * shared shell (screen/), with its SVG art from `grafika/`. `ekran.html` replaces the
+   * whole page. Both are filled the way the skill's builder fills its table, and the card
+   * texts are taken from that table, so no card parser is needed here.
    */
-  async #screen(id: string, folder: string, template: string): Promise<string> {
+  async #screen(id: string, folder: string): Promise<string> {
     const { stdout } = await run(process.execPath, [this.#builder, folder], { env: {}, timeout: 10_000, maxBuffer: 4 * 1024 * 1024 });
     const texts = /,OP=(\{.*?\}),esc=/.exec(stdout)?.[1] ?? "{}";
     const scripts = join(this.#builder, "..");
-    const strip = (file: string): string => readFileSync(file, "utf8").replace(/^import .*$/gm, "").replace(/^export /gm, "");
-    const game = readFileSync(join(folder, "gra.mjs"), "utf8")
-      .trim()
-      .replace(/;$/, "")
-      .replace(/^export default /m, `GRY[${JSON.stringify(id)}] = otworz(`);
-    const code = [strip(join(scripts, "wspolne.mjs")), strip(join(scripts, "miary.mjs")), "const GRY = {};", `${game});`]
-      .join("\n")
-      .replace(/<\/script/g, "<\\/script");
-    return readFileSync(template, "utf8").replace("/*KOD*/", () => code).replace("/*OPISY*/", () => texts);
+    const read = (file: string): string => readFileSync(file, "utf8");
+    const strip = (file: string): string => read(file).replace(/^import .*$/gm, "").replace(/^export /gm, "");
+    const inline = (code: string): string => code.replace(/<\/script/g, "<\\/script");
+    const module_ = (file: string): string => read(file).trim().replace(/;$/, "");
+    const game = module_(join(folder, "gra.mjs")).replace(/^export default /m, `GRY[${JSON.stringify(id)}] = otworz(`);
+    const code = [strip(join(scripts, "wspolne.mjs")), strip(join(scripts, "miary.mjs")), "const GRY = {};", `${game});`].join("\n");
+    const whole = join(folder, "ekran.html");
+    const parts: Record<string, () => string> = {
+      KOD: () => inline(code),
+      OPISY: () => texts,
+    };
+    if (!existsSync(whole)) {
+      Object.assign(parts, {
+        PIXI: () => inline(read(PIXI_SCRIPT)),
+        KIT: () => inline(read(join(SCREEN_DIR, "kit.js"))),
+        ART: () => JSON.stringify(readArt(folder)).replace(/</g, "\\u003c"),
+        WIDOK: () => {
+          const drawing = `(() => { ${module_(join(folder, "widok.js")).replace(/^export default /m, "const module_ = ")};\nreturn module_({ PIXI }); })()`;
+          // A game the searching bot cannot play brings its own player in bot.js; redrawing keeps it.
+          const bot = join(folder, "bot.js");
+          return inline(existsSync(bot) ? `Object.assign(${drawing}, { bot: (() => { ${module_(bot).replace(/^export default /m, "const player_ = ")};\nreturn player_; })() })` : drawing);
+        },
+      });
+    }
+    const template = read(existsSync(whole) ? whole : join(SCREEN_DIR, "shell.html"));
+    // One pass, so that nothing inside an inserted part is taken for a placeholder.
+    return template.replace(/\/\*(PIXI|KOD|OPISY|ART|KIT|WIDOK)\*\//g, (all, key: string) => parts[key]?.() ?? all);
   }
 
   #result(id: string): { passed?: boolean; problems?: string[]; hiddenRoles?: boolean } | null {
@@ -104,6 +147,13 @@ export class CardGames {
     const banner = notes.length
       ? `<div style="border:2px solid var(--zle);border-radius:12px;padding:10px 14px;margin-bottom:12px">${notes.join("<br>")}</div>`
       : "";
+    if (!html.includes("<main>")) {
+      const short = [
+        result?.passed === false ? `<b title="${escapeHtml((result.problems ?? []).join("\n")).replace(/"/g, "&quot;")}" style="color:#ff8a80">Silnik nie przeszedł sprawdzenia (najedź, żeby zobaczyć)</b>` : "",
+        result?.hiddenRoles ? "<small>Boty nie blefują.</small>" : "",
+      ].join(" ");
+      return html.replace('<div id="warn"></div>', () => `<div id="warn">${short}</div>`);
+    }
     return html.replace("<main>", () => `<main><p><a href="/warsztat.html">← Warsztat</a> · <a href="/">Wszystkie gry</a></p>${banner}`);
   }
 

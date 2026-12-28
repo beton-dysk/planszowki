@@ -8,7 +8,7 @@ import { DesignApi, MAX_DESIGN_BODY_BYTES } from "./design-api.js";
 import { GenerateApi } from "./generate-api.js";
 import { checkPresentation } from "./present/schema.js";
 import { TableError, Tables } from "./tables.js";
-import { WorkshopApi } from "./workshop/api.js";
+import { MAX_ART_BODY_BYTES, WorkshopApi } from "./workshop/api.js";
 
 // Resolved from the compiled file (dist/src/server.js).
 const DEFAULT_WEB_DIR = fileURLToPath(new URL("../../web", import.meta.url));
@@ -184,7 +184,7 @@ export function createApp(
           const reply = await generator.handle(path, req, () => readJson(req));
           if (reply) return sendJson(res, reply.status, reply.body);
         } else if (path === "/api/warsztat" || path.startsWith("/api/warsztat/")) {
-          const reply = await workshop.handle(path, req, () => readJson(req, MAX_DESIGN_BODY_BYTES));
+          const reply = await workshop.handle(path, req, () => readJson(req, path.includes("/grafika/") ? MAX_ART_BODY_BYTES : MAX_DESIGN_BODY_BYTES));
           if (reply) return sendJson(res, reply.status, reply.body);
         } else if (path === "/api/stoly" && req.method === "GET") {
           return sendJson(res, 200, cardGames.list());

@@ -264,6 +264,47 @@ function resultView(job) {
   );
 }
 
+/** The drawing of a built game: make it, say what is wrong, swap single pictures. */
+function graphicsView(job, send, show) {
+  const key = `${job.id}:grafika`;
+  const wish = el("textarea", { rows: 3, maxLength: 2000, value: drafts.get(key) ?? "" });
+  wish.addEventListener("input", () => drafts.set(key, wish.value));
+  const pictures = (job.art ?? []).map((name) => {
+    const download = button("Pobierz", async () => {
+      const { svg } = await api(`/${job.id}/grafika/${name}`);
+      const link = el("a", { href: URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })), download: `${name}.svg` });
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+    const file = el("input", { type: "file", accept: ".svg,image/svg+xml" });
+    file.addEventListener("change", async () => {
+      try {
+        await api(`/${job.id}/grafika/${name}`, { body: { svg: await file.files[0].text() } });
+        show(await api(`/${job.id}`));
+      } catch (error) {
+        fail(error);
+      }
+    });
+    return el("p", {}, `${name} `, download, el("label", {}, "Wgraj swoją wersję", file));
+  });
+  return el(
+    "section",
+    {},
+    el("h2", {}, "Grafika"),
+    ...(job.busy
+      ? [el("p", {}, "Trwa praca.")]
+      : job.drawn
+        ? [el("label", {}, "Co poprawić w wyglądzie?", wish),
+           button("Popraw grafikę", async () => {
+             if (!wish.value.trim()) return (errorBox.textContent = "Najpierw napisz, co poprawić.");
+             await send("grafika", { text: wish.value });
+             drafts.delete(key);
+           })]
+        : [el("p", {}, "Ta gra ma na razie stół testowy z przyciskami."), button("Zrób grafikę planszy", () => send("grafika", {}))]),
+    ...(pictures.length ? [el("details", {}, el("summary", {}, `Obrazki (${pictures.length}): można je poprawić w Penpot i wgrać`), ...pictures)] : []),
+  );
+}
+
 async function list(current) {
   const [{ jobs }, options] = await Promise.all([api(""), request("/api/designs/features")]);
   if (current !== page) return;
@@ -305,6 +346,7 @@ async function jobPage(current, id) {
     main.replaceChildren(
       el("p", {}, el("a", { href: "#" }, "← Wszystkie gry w warsztacie")),
       ...(job.result ? [resultView(job)] : []),
+      ...(job.phase === "built" ? [graphicsView(job, send, show)] : []),
       ...actions,
       ...(job.log.length ? [el("details", { open: job.busy }, el("summary", {}, "Przebieg"), el("ul", {}, ...job.log.map((l) => el("li", {}, l))))] : []),
       ...(job.card ? [cardView(job.card)] : []),
