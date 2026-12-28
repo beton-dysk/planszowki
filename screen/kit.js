@@ -27,26 +27,29 @@ const sideName = (s) => (gra.nazwy || {})[s] || s;
 /** A drawing module may bring its own player for a game the searching bot cannot play. */
 const botMove = (s, g, random) => (WIDOK.bot ? WIDOK.bot(gra, s, g, random) : mysl(gra, s, g, 150, random).ruch);
 
-/** Comparing with a game's own player: who won, seat by seat, and how long it took. */
-function ownSeries(options, n) {
-  const results = [];
-  for (let i = 0; i < n; i++) {
-    const r = losZ(i + 1);
-    const s = nowa(gra, options, r);
-    const bots = losZ(i * 7 + 13);
-    let steps = 0;
-    while (!gra.koniec(s) && steps++ < 1500) gra.zrob(s, Object.fromEntries(gra.kto(s).map((g) => [g, WIDOK.bot(gra, s, g, bots)])), r);
-    results.push({ w: gra.koniec(s), runda: s.runda, strona: s.strona });
-  }
-  const bySide = {};
+/** One whole game played by the game's own player. */
+function ownGame(options, i) {
+  const r = losZ(i + 1);
+  const s = nowa(gra, options, r);
+  const bots = losZ(i * 7 + 13);
+  let steps = 0;
+  while (!gra.koniec(s) && steps++ < 1500) gra.zrob(s, Object.fromEntries(gra.kto(s).map((g) => [g, WIDOK.bot(gra, s, g, bots)])), r);
+  return { w: gra.koniec(s), runda: s.runda, strona: s.strona };
+}
+
+/** Win share by side, or by seat when everybody plays for themselves, and the average length. */
+function ownSummary(results) {
+  const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+  const shares = {};
   for (const { w, strona } of results) {
-    for (const side of new Set(strona)) {
-      const seats = strona.map((x, g) => (x === side ? g : -1)).filter((g) => g >= 0);
-      (bySide[side] ??= []).push(w ? Math.max(...seats.map((g) => w[g])) : 0);
+    const alone = strona.every((x) => x === "sam");
+    for (const key of alone ? strona.map((_, g) => g) : new Set(strona)) {
+      const seats = alone ? [key] : strona.map((x, g) => (x === key ? g : -1)).filter((g) => g >= 0);
+      const label = alone ? `miejsce ${key + 1}` : sideName(key);
+      (shares[label] ??= []).push(w ? Math.max(...seats.map((g) => w[g])) : 0);
     }
   }
-  const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
-  return { sides: Object.fromEntries(Object.entries(bySide).map(([side, list]) => [side, mean(list)])), rounds: mean(results.map((r) => r.runda)) };
+  return { wins: Object.fromEntries(Object.entries(shares).map(([k, list]) => [k, mean(list)])), rounds: mean(results.map((r) => r.runda)) };
 }
 
 async function loadArt() {
@@ -343,15 +346,30 @@ async function compare(out) {
 }
 
 async function compareOwn(out, changed) {
-  out.replaceChildren(el("p", {}, "Liczę…"));
+  const progress = el("p", {}, "Boty grają…");
+  out.replaceChildren(progress);
   await wait(20);
-  const A = ownSeries({ gracze: players }, 400);
-  const B = changed ? ownSeries({ gracze: players, ...change }, 400) : null;
+  const results = [[], []];
+  const begun = Date.now();
+  let shown = begun;
+  for (let i = 0; i < 400 && (i < 2 || Date.now() - begun < COMPARE_MS); i++) {
+    results[0].push(ownGame({ gracze: players }, i));
+    if (changed) results[1].push(ownGame({ gracze: players, ...change }, i));
+    // Give the page a moment to redraw and to react.
+    if (Date.now() - shown > 200) {
+      progress.textContent = `Boty grają: ${i + 1} partii, ${Math.round((Date.now() - begun) / 1000)} s`;
+      await wait(0);
+      shown = Date.now();
+      if (!out.isConnected) return;
+    }
+  }
+  const A = ownSummary(results[0]);
+  const B = changed ? ownSummary(results[1]) : null;
   const pct = (x) => (x == null ? "–" : Math.round(x * 100) + "%");
-  const rows = [...Object.keys(A.sides).map((s) => [`wygrywa ${sideName(s)}`, pct(A.sides[s]), B && pct(B.sides[s])]), ["koniec w rundzie", A.rounds.toFixed(1), B && B.rounds.toFixed(1)]];
+  const rows = [...Object.keys(A.wins).map((k) => [`wygrywa ${k}`, pct(A.wins[k]), B && pct(B.wins[k])]), ["koniec w rundzie", A.rounds.toFixed(1), B && B.rounds.toFixed(1)]];
   const line = (tag, cells) => el("tr", {}, ...cells.map((c) => el(tag, {}, String(c ?? "–"))));
   out.replaceChildren(
-    el("table", {}, line("th", ["400 partii", "karta", ...(B ? ["po zmianie"] : [])]), ...rows.map((r) => line("td", B ? r : r.slice(0, 2)))),
+    el("table", {}, line("th", [`${results[0].length} partii`, "karta", ...(B ? ["po zmianie"] : [])]), ...rows.map((r) => line("td", B ? r : r.slice(0, 2)))),
     el("p", {}, "Liczone botami z prostą regułą tej gry. Ludzie zagrają inaczej."),
   );
 }
